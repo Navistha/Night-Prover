@@ -1,0 +1,19 @@
+{
+  "id": "strategy.signals.mean_reversion_signal#within-unit-range",
+  "target": "strategy/signals.py::mean_reversion_signal",
+  "claim": "mean_reversion_signal returns one position per day and every position is within [-1, 1].",
+  "strategy": "from hypothesis import strategies as st\nstrategies = {\n    'returns': st.lists(st.floats(min_value=-0.5, max_value=0.5), min_size=1, max_size=150),\n    'window': st.integers(min_value=1, max_value=60),\n    'z_entry': st.floats(min_value=0.0, max_value=3.0),\n}\n",
+  "check": "import numpy as np\nimport pandas as pd\nfrom strategy.signals import mean_reversion_signal\n\ndef check(returns, window, z_entry):\n    index = pd.date_range('2020-01-01', periods=len(returns), freq='B')\n    df = pd.DataFrame({'Close': 100 * np.cumprod([1 + r for r in returns])}, index=index)\n    position = mean_reversion_signal(df, window=window, z_entry=z_entry)\n    assert len(position) == len(df)\n    outside = position[~position.between(-1, 1)]\n    assert outside.empty, outside\n",
+  "bins": [
+    { "name": "shorter-than-window", "predicate": "len(returns) < window" },
+    { "name": "flat-prices", "predicate": "all(r == 0 for r in returns)" },
+    { "name": "big-moves-after-window", "predicate": "len(returns) > window and max(abs(r) for r in returns) > 0.2" },
+    { "name": "near-zero-entry", "predicate": "z_entry < 0.1" }
+  ],
+  "state": "proposed",
+  "round": 1,
+  "rewrites": 0,
+  "history": [
+    { "state": "proposed", "at": "2026-12-18T12:00:00Z", "note": "hand-written gold property" }
+  ]
+}

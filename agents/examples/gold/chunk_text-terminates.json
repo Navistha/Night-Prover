@@ -1,0 +1,19 @@
+{
+  "id": "rag.ingest.chunk_text#terminates",
+  "target": "rag/ingest.py::chunk_text",
+  "claim": "chunk_text returns within one second for any text, any size of at least 1 and any overlap of at least 0.",
+  "strategy": "from hypothesis import strategies as st\ntoken = st.sampled_from(['x', 'xxxxxxx', 'x' * 40, ' ', '. ', '\\n', '\\n\\n'])\nstrategies = {\n    'text': st.lists(token, max_size=60).map(''.join),\n    'size': st.integers(min_value=1, max_value=200),\n    'overlap': st.integers(min_value=0, max_value=300),\n}\n",
+  "check": "import signal\nfrom rag.ingest import chunk_text\n\nclass Timeout(Exception):\n    pass\n\ndef _alarm(signum, frame):\n    raise Timeout()\n\ndef check(text, size, overlap):\n    previous = signal.signal(signal.SIGALRM, _alarm)\n    signal.setitimer(signal.ITIMER_REAL, 1.0)\n    try:\n        chunk_text(text, size=size, overlap=overlap)\n    except Timeout:\n        raise AssertionError(f'chunk_text did not return within 1s (len={len(text)}, size={size}, overlap={overlap})') from None\n    finally:\n        signal.setitimer(signal.ITIMER_REAL, 0)\n        signal.signal(signal.SIGALRM, previous)\n",
+  "bins": [
+    { "name": "fits-in-one-chunk", "predicate": "len(text) <= size" },
+    { "name": "overlap-at-least-size", "predicate": "overlap >= size and len(text) > size" },
+    { "name": "zero-overlap", "predicate": "overlap == 0 and len(text) > size" },
+    { "name": "separators-present", "predicate": "len(text) > size and ('\\n' in text or '. ' in text)" }
+  ],
+  "state": "proposed",
+  "round": 1,
+  "rewrites": 0,
+  "history": [
+    { "state": "proposed", "at": "2026-12-18T12:00:00Z", "note": "hand-written gold property" }
+  ]
+}
