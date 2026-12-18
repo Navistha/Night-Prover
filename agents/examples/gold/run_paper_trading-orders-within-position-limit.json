@@ -1,0 +1,19 @@
+{
+  "id": "paper_trading.simulator.run_paper_trading#orders-within-position-limit",
+  "target": "paper_trading/simulator.py::run_paper_trading",
+  "claim": "Paper trading never orders a target weight above max_position_weight in absolute value.",
+  "strategy": "from hypothesis import strategies as st\nreturns = st.lists(st.floats(min_value=-0.3, max_value=0.3), min_size=30, max_size=150)\nstrategies = {\n    'returns_a': returns,\n    'returns_b': returns,\n    'signal_name': st.sampled_from(['momentum', 'mean_reversion', 'dual_moving_average']),\n    'max_position_weight': st.floats(min_value=0.01, max_value=1.0),\n}\n",
+  "check": "import contextlib\nimport io\nimport tempfile\nfrom pathlib import Path\nfrom unittest import mock\nimport numpy as np\nimport pandas as pd\nimport paper_trading.simulator as sim\nfrom strategy.risk import RiskLimits\n\ndef check(returns_a, returns_b, signal_name, max_position_weight):\n    frames = {}\n    for name, returns in (('A', returns_a), ('B', returns_b)):\n        index = pd.date_range('2020-01-01', periods=len(returns), freq='B')\n        frames[name] = pd.DataFrame({'Close': 100 * np.cumprod([1 + r for r in returns])}, index=index)\n    with tempfile.TemporaryDirectory() as tmp, mock.patch.object(sim, 'load_cached', frames.__getitem__), mock.patch.object(sim, 'OUTPUT_DIR', Path(tmp)), contextlib.redirect_stdout(io.StringIO()):\n        sim.run_paper_trading(list(frames), signal_name, risk_limits=RiskLimits(max_position_weight=max_position_weight))\n        fills = pd.read_csv(Path(tmp) / 'paper_trading_log.csv')\n    over = fills[~(fills['target_weight'].abs() <= max_position_weight)]\n    assert over.empty, over\n",
+  "bins": [
+    { "name": "momentum-with-history", "predicate": "signal_name == 'momentum' and min(len(returns_a), len(returns_b)) > 61" },
+    { "name": "tight-limit", "predicate": "max_position_weight < 0.05" },
+    { "name": "crash-day", "predicate": "min(returns_a + returns_b) < -0.2" },
+    { "name": "different-history-lengths", "predicate": "len(returns_a) != len(returns_b)" }
+  ],
+  "state": "proposed",
+  "round": 1,
+  "rewrites": 0,
+  "history": [
+    { "state": "proposed", "at": "2026-12-18T12:00:00Z", "note": "hand-written gold property" }
+  ]
+}

@@ -1,0 +1,20 @@
+{
+  "id": "rag.ingest.chunk_text#keeps-all-text",
+  "target": "rag/ingest.py::chunk_text",
+  "claim": "Every non-whitespace character of the input appears in at least one chunk when overlap is smaller than size.",
+  "strategy": "from hypothesis import strategies as st\ntoken = st.one_of(st.sampled_from([' ', '. ', '\\n', '\\n\\n']), st.integers(min_value=1, max_value=80).map(lambda n: 'x' * n))\nstrategies = {\n    'text': st.lists(token, max_size=30).map(''.join),\n    'size': st.integers(min_value=1, max_value=120),\n    'overlap': st.integers(min_value=0, max_value=120),\n}\n",
+  "check": "from hypothesis import assume\nfrom rag.ingest import chunk_text\n\ndef check(text, size, overlap):\n    assume(overlap < size)\n    # give every 'x' its own character so each one can be found unambiguously\n    letters = iter(chr(0x4E00 + i) for i in range(len(text)))\n    text = ''.join(next(letters) if c == 'x' else c for c in text)\n    chunks = chunk_text(text, size=size, overlap=overlap)\n    missing = [i for i, c in enumerate(text) if not c.isspace() and c != '.' and not any(c in chunk for chunk in chunks)]\n    assert not missing, f'characters at {missing[:10]} are in no chunk'\n",
+  "bins": [
+    { "name": "fits-in-one-chunk", "predicate": "len(text) <= size" },
+    { "name": "whitespace-only", "predicate": "text != '' and text.strip() == ''" },
+    { "name": "paragraph-break", "predicate": "'\\n\\n' in text and len(text) > size" },
+    { "name": "no-separators", "predicate": "len(text) > size and '\\n' not in text and '. ' not in text" },
+    { "name": "overlap-near-half-size", "predicate": "0.4 * size < overlap < 0.5 * size" }
+  ],
+  "state": "proposed",
+  "round": 1,
+  "rewrites": 0,
+  "history": [
+    { "state": "proposed", "at": "2026-12-18T12:00:00Z", "note": "hand-written gold property" }
+  ]
+}

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "property.schema.json",
   "title": "Property",
-  "description": "A rule a target function must always obey. Run it like this: ns = {}; exec(strategy, ns); exec(check, ns); hypothesis.given(**ns['strategies'])(ns['check'])(). A bin covers an input when eval(predicate, ns, inputs) is true, where inputs maps argument names to generated values.",
+  "description": "A rule a target function must always obey. Run it like this: ns = {}; exec(strategy, ns); exec(check, ns); hypothesis.given(**ns['strategies'])(ns['check'])(). A bin covers an input when eval(predicate, {**ns, **inputs}) is true, where inputs maps argument names to generated values (pass them as globals so generator expressions can see them).",
   "type": "object",
   "additionalProperties": false,
   "required": ["id", "target", "claim", "strategy", "check", "bins", "state", "round", "rewrites", "history"],

@@ -1,0 +1,19 @@
+{
+  "id": "strategy.backtest.run_backtest#no-same-day-information",
+  "target": "strategy/backtest.py::run_backtest",
+  "claim": "Changing the signal on day k never changes the backtest's positions or returns on day k or earlier.",
+  "strategy": "from hypothesis import strategies as st\nday = st.tuples(st.floats(min_value=-0.3, max_value=0.3), st.floats(min_value=-1.0, max_value=1.0))\nstrategies = {\n    'days': st.lists(day, min_size=2, max_size=100),\n    'k': st.integers(min_value=0, max_value=1000),\n    'new_signal': st.floats(min_value=-1.0, max_value=1.0),\n}\n",
+  "check": "import numpy as np\nimport pandas as pd\nfrom strategy.backtest import run_backtest\n\ndef check(days, k, new_signal):\n    k = k % len(days)\n    index = pd.date_range('2020-01-01', periods=len(days), freq='B')\n    df = pd.DataFrame({'Close': 100 * np.cumprod([1 + r for r, _ in days])}, index=index)\n    signal = pd.Series([s for _, s in days], index=index)\n    changed = signal.copy()\n    changed.iloc[k] = new_signal\n    before = run_backtest(df, signal)\n    after = run_backtest(df, changed)\n    assert before.positions.iloc[: k + 1].equals(after.positions.iloc[: k + 1]), f'positions up to day {k} depend on the day-{k} signal'\n    assert before.returns.iloc[: k + 1].equals(after.returns.iloc[: k + 1]), f'returns up to day {k} depend on the day-{k} signal'\n",
+  "bins": [
+    { "name": "change-first-day", "predicate": "k % len(days) == 0" },
+    { "name": "change-last-day", "predicate": "k % len(days) == len(days) - 1" },
+    { "name": "large-signal-change", "predicate": "abs(new_signal - days[k % len(days)][1]) > 0.5" },
+    { "name": "flat-prices", "predicate": "all(r == 0 for r, _ in days)" }
+  ],
+  "state": "proposed",
+  "round": 1,
+  "rewrites": 0,
+  "history": [
+    { "state": "proposed", "at": "2026-12-18T12:00:00Z", "note": "hand-written gold property" }
+  ]
+}

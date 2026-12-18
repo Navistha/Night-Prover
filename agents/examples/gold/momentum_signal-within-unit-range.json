@@ -1,0 +1,19 @@
+{
+  "id": "strategy.signals.momentum_signal#within-unit-range",
+  "target": "strategy/signals.py::momentum_signal",
+  "claim": "momentum_signal returns one position per day and every position is within [-1, 1].",
+  "strategy": "from hypothesis import strategies as st\nstrategies = {\n    'returns': st.lists(st.floats(min_value=-0.5, max_value=0.5), min_size=1, max_size=150),\n    'lookback': st.integers(min_value=1, max_value=80),\n    'threshold': st.floats(min_value=-0.5, max_value=0.5),\n}\n",
+  "check": "import numpy as np\nimport pandas as pd\nfrom strategy.signals import momentum_signal\n\ndef check(returns, lookback, threshold):\n    index = pd.date_range('2020-01-01', periods=len(returns), freq='B')\n    df = pd.DataFrame({'Close': 100 * np.cumprod([1 + r for r in returns])}, index=index)\n    position = momentum_signal(df, lookback=lookback, threshold=threshold)\n    assert len(position) == len(df)\n    outside = position[~position.between(-1, 1)]\n    assert outside.empty, outside\n",
+  "bins": [
+    { "name": "shorter-than-lookback", "predicate": "len(returns) <= lookback" },
+    { "name": "flat-prices", "predicate": "all(r == 0 for r in returns)" },
+    { "name": "crash-day", "predicate": "min(returns) < -0.3" },
+    { "name": "long-history", "predicate": "len(returns) > 2 * lookback" }
+  ],
+  "state": "proposed",
+  "round": 1,
+  "rewrites": 0,
+  "history": [
+    { "state": "proposed", "at": "2026-12-18T12:00:00Z", "note": "hand-written gold property" }
+  ]
+}

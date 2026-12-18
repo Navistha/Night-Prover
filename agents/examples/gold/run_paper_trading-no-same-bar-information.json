@@ -1,0 +1,19 @@
+{
+  "id": "paper_trading.simulator.run_paper_trading#no-same-bar-information",
+  "target": "paper_trading/simulator.py::run_paper_trading",
+  "claim": "Changing a price on bar k or any later bar never changes an order run_paper_trading decides on bar k or earlier.",
+  "strategy": "from hypothesis import strategies as st\nreturns = st.lists(st.floats(min_value=-0.3, max_value=0.3), min_size=30, max_size=150)\nstrategies = {\n    'returns_a': returns,\n    'returns_b': returns,\n    'signal_name': st.sampled_from(['momentum', 'mean_reversion', 'dual_moving_average']),\n    'k': st.integers(min_value=0, max_value=1000),\n    'shock': st.floats(min_value=-0.5, max_value=0.5).filter(lambda s: abs(s) >= 0.01),\n}\n",
+  "check": "import contextlib\nimport io\nimport tempfile\nfrom pathlib import Path\nfrom unittest import mock\nimport numpy as np\nimport pandas as pd\nimport paper_trading.simulator as sim\n\ndef _orders(returns_a, returns_b, signal_name, k, shock):\n    frames = {}\n    for name, returns in (('A', returns_a), ('B', returns_b)):\n        index = pd.date_range('2020-01-01', periods=len(returns), freq='B')\n        close = 100 * np.cumprod([1 + r for r in returns])\n        if name == 'A':\n            close[k:] *= 1 + shock\n        frames[name] = pd.DataFrame({'Close': close}, index=index)\n    with tempfile.TemporaryDirectory() as tmp, mock.patch.object(sim, 'load_cached', frames.__getitem__), mock.patch.object(sim, 'OUTPUT_DIR', Path(tmp)), contextlib.redirect_stdout(io.StringIO()):\n        sim.run_paper_trading(list(frames), signal_name)\n        return pd.read_csv(Path(tmp) / 'paper_trading_log.csv', parse_dates=['date'])\n\ndef check(returns_a, returns_b, signal_name, k, shock):\n    k = k % min(len(returns_a), len(returns_b))\n    bar_k = pd.date_range('2020-01-01', periods=k + 1, freq='B')[-1]\n    before = _orders(returns_a, returns_b, signal_name, k, 0.0)\n    after = _orders(returns_a, returns_b, signal_name, k, shock)\n    before = before[before['date'] <= bar_k].reset_index(drop=True)\n    after = after[after['date'] <= bar_k].reset_index(drop=True)\n    assert len(before) == len(after), f'number of orders up to bar {k} changed: {len(before)} -> {len(after)}'\n    changed = ~np.isclose(before['target_weight'], after['target_weight'], rtol=0, atol=1e-12)\n    diff = before.loc[changed, ['date', 'ticker', 'target_weight']].assign(after_price_change=after.loc[changed, 'target_weight'])\n    assert diff.empty, f'orders up to bar {k} changed when only prices from bar {k} on changed:\\n{diff.to_string()}'\n",
+  "bins": [
+    { "name": "change-during-warmup", "predicate": "k % min(len(returns_a), len(returns_b)) < 21" },
+    { "name": "change-last-bar", "predicate": "k % min(len(returns_a), len(returns_b)) == min(len(returns_a), len(returns_b)) - 1" },
+    { "name": "momentum-with-history", "predicate": "signal_name == 'momentum' and k % min(len(returns_a), len(returns_b)) > 61" },
+    { "name": "large-shock", "predicate": "abs(shock) > 0.2" }
+  ],
+  "state": "proposed",
+  "round": 1,
+  "rewrites": 0,
+  "history": [
+    { "state": "proposed", "at": "2026-12-18T12:00:00Z", "note": "hand-written gold property" }
+  ]
+}
