@@ -47,6 +47,8 @@ A bin covers an input when `eval(predicate, {**ns, **inputs})` is true, where `i
 11. If the code does not reject an input, generate it, even if it looks unreasonable (zero, negative, huge, empty, sizes that do not fit together). For every loop, ask whether some accepted input could stop it from ending, and if so, write a property that the function returns.
 12. For no-lookahead, include the boundary: ask whether a decision at position k may use the value at position k itself, and write the property so that changing position k (not only positions after k) is tested when the code or docstring says the decision must not see it.
 13. For anything that switches state (a stop, a kill switch, a latch, a flag that turns on), test what must stay true after it fires, and when it may reset: it must not reset earlier than the code or docstring allows, and must reset when they say it does.
+14. If the function takes or reads a limit or cap (a maximum weight, a maximum size, a threshold), whether as an argument or from config, write a property that every output respects it, including after any scaling, rounding or combining the function does.
+15. For no-lookahead, call the target with its real collaborators, not stubs or replacements, and change the data at position k itself as well as after k.
 
 ## Example 1
 
