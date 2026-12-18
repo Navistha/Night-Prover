@@ -14,7 +14,7 @@ import { execFile, execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { git, isAllowed, parseTargetYaml, syncClone, type Target } from "../sonar/scout.ts";
+import { clean, git, inside, isAllowed, readTarget, syncClone, type Target } from "../sonar/scout.ts";
 import { runTirion, type TirionCall, type TirionResult } from "./tirion-call.ts";
 
 const WORK_DIR = resolve(".np-work");
@@ -71,7 +71,7 @@ function slugOf(property: Property): string {
 }
 
 function recordPath(slug: string): string {
-  return join(WORK_DIR, "ship", `${slug}.json`);
+  return inside(WORK_DIR, join(WORK_DIR, "ship", `${slug}.json`));
 }
 
 function loadRecord(slug: string): ShipRecord | undefined {
@@ -166,7 +166,7 @@ function changedSince(base: string, worktree: string): string[] {
   const tracked = git(["diff", "--name-only", "--no-renames", "-z", base], worktree);
   const committed = git(["diff", "--name-only", "--no-renames", "-z", base, "HEAD"], worktree);
   const untracked = git(["ls-files", "--others", "--exclude-standard", "-z"], worktree);
-  return [...new Set(`${tracked}${committed}${untracked}`.split("\0").filter(Boolean))].sort();
+  return [...new Set(`${tracked}${committed}${untracked}`.split("\0").filter(Boolean))].sort((a, b) => a.localeCompare(b));
 }
 
 // --- Python ----------------------------------------------------------------
@@ -313,13 +313,13 @@ export async function writeTest(
   callTirion: TirionCall = runTirion,
 ): Promise<ShipRecord> {
   const property = readProperty(propertyPath);
-  const target = parseTargetYaml(readFileSync(yamlPath, "utf8"));
+  const target = readTarget(yamlPath);
   const [file, fn] = property.target.split("::");
   if (!isAllowed(file, target, fn)) throw new Error(`${property.target} is not allowed by ${yamlPath}`);
 
   const slug = slugOf(property);
   const branch = `np/${slug}`;
-  const worktree = join(WORK_DIR, "worktrees", slug);
+  const worktree = inside(WORK_DIR, join(WORK_DIR, "worktrees", slug));
   const testName = `test_${slug.replaceAll("-", "_")}.py`;
 
   const python = ensureVenv(); // before Tirion, so a broken setup costs nothing
@@ -380,7 +380,7 @@ export async function writeTest(
     return finish();
   }
   const testFile = `tests/${testName}`;
-  if (!record.changedFiles.includes(testFile) || !existsSync(join(worktree, testFile))) {
+  if (!record.changedFiles.includes(testFile) || !existsSync(inside(worktree, join(worktree, testFile)))) {
     record.reason = `Tirion finished without writing ${testFile}`;
     return finish();
   }
@@ -470,6 +470,12 @@ interface GateResponse {
   };
 }
 
+/** A metric name or number from SonarCloud. Anything else is kept out of logs and gh's arguments. */
+function plain(value: string | undefined, missing: string): string {
+  if (value === undefined) return missing;
+  return /^[\w.-]{1,80}$/.test(value) ? value : "unreadable";
+}
+
 /** Asks once. A `NO_RESULT` answer means ask again later. */
 async function readGate(projectKey: string, pullRequest: number, token: string): Promise<Gate> {
   const waiting = (detail: string): Gate => ({ status: "NO_RESULT", failedConditions: [], detail });
@@ -494,12 +500,12 @@ async function readGate(projectKey: string, pullRequest: number, token: string):
 
   const gate = body.projectStatus;
   if (gate?.status === "OK") return { status: "OK", failedConditions: [] };
-  if (gate?.status !== "ERROR") return waiting(`SonarCloud's gate status is ${gate?.status ?? "missing"}`);
+  if (gate?.status !== "ERROR") return waiting(`SonarCloud's gate status is ${plain(gate?.status, "missing")}`);
   const failedConditions = (gate.conditions ?? [])
     .filter((condition) => condition.status === "ERROR")
     .map(({ metricKey, actualValue, comparator, errorThreshold }) => {
-      const sign = comparator === "GT" ? ">" : comparator === "LT" ? "<" : (comparator ?? "vs");
-      return `${metricKey}: ${actualValue ?? "no value"} (fails if ${sign} ${errorThreshold ?? "unknown"})`;
+      const sign = comparator === "GT" ? ">" : comparator === "LT" ? "<" : "vs";
+      return `${plain(metricKey, "unnamed metric")}: ${plain(actualValue, "no value")} (fails if ${sign} ${plain(errorThreshold, "unknown")})`;
     });
   return { status: "ERROR", failedConditions };
 }
@@ -510,16 +516,17 @@ async function waitForGate(ask: () => Promise<Gate>, pollMs: number, timeoutMs: 
     const gate = await ask();
     const left = deadline - Date.now();
     if (gate.status !== "NO_RESULT" || left <= 0) return gate;
-    console.error(`${gate.detail}; waiting`);
+    console.error(`${clean(gate.detail ?? "no result")}; waiting`);
     await sleep(Math.min(pollMs, left));
   }
 }
 
 function removeWorktree(slug: string, record: ShipRecord): ShipRecord {
   if (!record.worktree) return record;
-  if (existsSync(record.worktree)) {
-    const gitDir = git(["rev-parse", "--path-format=absolute", "--git-common-dir"], record.worktree).trim();
-    git(["worktree", "remove", record.worktree], gitDir); // no --force: everything in it should be committed
+  const worktree = inside(WORK_DIR, record.worktree);
+  if (existsSync(worktree)) {
+    const gitDir = git(["rev-parse", "--path-format=absolute", "--git-common-dir"], worktree).trim();
+    git(["worktree", "remove", worktree], gitDir); // no --force: everything in it should be committed
   }
   record.worktree = undefined;
   return saveRecord(slug, record);
@@ -545,7 +552,8 @@ export async function shipTest(
   if (!record.pr) {
     record.pr = findOpenPr(gh, repo, record.branch);
     if (!record.pr) {
-      const { worktree, testFile } = record;
+      const { testFile } = record;
+      const worktree = record.worktree && inside(WORK_DIR, record.worktree);
       if (!worktree || !testFile || !existsSync(worktree)) throw new Error(`The worktree of ${property.id} is gone; nothing to push`);
       const title = `Night Prover: ${property.claim.replace(/\s+/g, " ").trim()}`;
       console.error("Counting examples and bins");
@@ -564,7 +572,7 @@ export async function shipTest(
   }
 
   const { number, url } = record.pr;
-  console.error(`PR ${url}`);
+  console.error(`PR ${clean(url)}`);
   // An earlier run may have stopped between settling the PR and saving that.
   const state = prState(gh, repo, number);
   if (state === "MERGED") return settle("SHIPPED");
@@ -599,7 +607,7 @@ export async function shipTest(
 /** Both steps, continuing from the saved record. */
 export async function ship(propertyPath: string, yamlPath: string): Promise<ShipRecord> {
   const property = readProperty(propertyPath);
-  const target = parseTargetYaml(readFileSync(yamlPath, "utf8"));
+  const target = readTarget(yamlPath);
   const slug = slugOf(property);
   const saved = loadRecord(slug);
   if (saved && saved.property !== property.id) throw new Error(`${recordPath(slug)} belongs to ${saved.property}`);
@@ -613,7 +621,7 @@ export async function ship(propertyPath: string, yamlPath: string): Promise<Ship
 }
 
 function printSummary(record: ShipRecord): void {
-  const line = (label: string, value: string) => console.log(`${label.padEnd(16)}${value}`);
+  const line = (label: string, value: string) => console.log(`${label.padEnd(16)}${clean(value)}`);
   line("Property", record.property);
   line("Status", record.reason ? `${record.status} (${record.reason})` : record.status);
   line("Test file", record.testFile ?? "none");
@@ -623,7 +631,9 @@ function printSummary(record: ShipRecord): void {
   line("Worktree", record.worktree ?? (record.status === "rejected: touched source" ? "discarded" : "none"));
   if (record.pr) line("PR", record.pr.url);
   if (record.gate) line("Quality gate", record.gate.status);
-  if (record.pytest && record.pytest.result !== "passed") console.log(`\n${record.pytest.output}`);
+  if (record.pytest && record.pytest.result !== "passed") {
+    console.log(`\n${record.pytest.output.split(/\r?\n/).map(clean).join("\n")}`);
+  }
 }
 
 async function main(): Promise<void> {
@@ -640,7 +650,7 @@ async function main(): Promise<void> {
 
 if (/[\\/]ship\.ts$/.test(process.argv[1] ?? "")) {
   main().catch((error: unknown) => {
-    console.error(`ship: ${error instanceof Error ? error.message : "unknown error"}`);
+    console.error(`ship: ${error instanceof Error ? clean(error.message) : "unknown error"}`);
     process.exitCode = 1;
   });
 }

@@ -9,11 +9,12 @@
 // SonarCloud: it is never printed, and it is removed from git's environment.
 
 import { execFileSync } from "node:child_process";
-import { existsSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { basename, dirname, join, resolve, sep } from "node:path";
 
 const SONAR_API = "https://sonarcloud.io/api";
 const WORK_DIR = ".np-work";
+const TARGETS_DIR = "targets";
 const PAGE_SIZE = 500;
 const SONAR_RESULT_LIMIT = 10_000;
 const COGNITIVE_COMPLEXITY_RULE = "python:S3776";
@@ -70,6 +71,36 @@ export interface PythonFunction {
 
 type Measures = Map<string, number>;
 
+// --- Untrusted text and paths ----------------------------------------------
+
+/** Makes outside text safe to print: line breaks and other control characters become a space. */
+export function clean(text: string): string {
+  return text.replace(/[\r\n]+/g, " ").replace(/[\p{Cc}\u2028\u2029]+/gu, " ");
+}
+
+/** The path with links followed. Parts that do not exist yet are kept as they are. */
+function realPath(path: string): string {
+  if (existsSync(path)) return realpathSync(path);
+  const parent = dirname(path);
+  return parent === path ? path : join(realPath(parent), basename(path));
+}
+
+/** Resolves a path, and refuses it unless it is inside `root`, also after following links. */
+export function inside(root: string, path: string): string {
+  const base = resolve(root);
+  const full = resolve(path);
+  if (!full.startsWith(base + sep) || !realPath(full).startsWith(realPath(base) + sep)) {
+    throw new Error(`${path} must be inside ${root}/`);
+  }
+  return full;
+}
+
+function dropTrailingSlashes(text: string): string {
+  let end = text.length;
+  while (end > 0 && text[end - 1] === "/") end -= 1;
+  return text.slice(0, end);
+}
+
 // --- Target yaml -----------------------------------------------------------
 
 function parseScalar(raw: string): string {
@@ -83,13 +114,14 @@ export function parseTargetYaml(text: string): Target {
   let openKey: string | undefined;
   text.replace(/^\uFEFF/, "").split(/\r?\n/).forEach((line, index) => {
     if (/^\s*(#.*)?$/.test(line) || line.trim() === "---") return;
-    const item = /^\s*-\s+(.+)$/.exec(line);
-    const pair = /^([A-Za-z_][\w-]*):(?:\s+(.*))?$/.exec(line);
+    // One \s, not \s+: it would overlap with the dot and backtrack. The extra spaces are trimmed below.
+    const item = /^\s*-\s(.+)$/.exec(line);
+    const pair = /^([A-Za-z_][\w-]*):(?:\s(.*))?$/.exec(line);
     if (item && openKey) {
       const list = values.get(openKey);
-      if (Array.isArray(list)) list.push(parseScalar(item[1]));
+      if (Array.isArray(list)) list.push(parseScalar(item[1].trimStart()));
     } else if (pair) {
-      const value = parseScalar(pair[2] ?? "");
+      const value = parseScalar((pair[2] ?? "").trimStart());
       const isList = value === "" || value === "[]";
       values.set(pair[1], isList ? [] : value);
       openKey = value === "" ? pair[1] : undefined;
@@ -111,7 +143,7 @@ export function parseTargetYaml(text: string): Target {
       if (path.includes("::") && !/^[^:]+\.py::\w+(\.\w+)*$/.test(path)) {
         throw new Error(`"${key}" functions must look like path/file.py::function or path/file.py::Class.method: ${path}`);
       }
-      return path.replaceAll("\\", "/").replace(/^\.\//, "").replace(/\/+$/, "");
+      return dropTrailingSlashes(path.replaceAll("\\", "/").replace(/^\.\//, ""));
     });
   };
   return {
@@ -154,12 +186,13 @@ export function syncClone(repo: string): string {
   if (!/^(https:\/\/|ssh:\/\/|git@)/.test(repo)) {
     throw new Error("repo must be an https or ssh git URL");
   }
-  const name = repo.replace(/\/+$/, "").replace(/\.git$/, "").split(/[/:]/).pop() ?? "";
-  if (!/^[\w.-]+$/.test(name) || /^\.+$/.test(name)) {
+  const name = dropTrailingSlashes(repo).replace(/\.git$/, "").split(/[/:]/).pop() ?? "";
+  if (!/^[A-Za-z0-9._-]+$/.test(name) || /^\.+$/.test(name)) {
     throw new Error("Cannot work out a repo name from the repo URL");
   }
 
   const dir = join(WORK_DIR, name);
+  inside(WORK_DIR, dir);
   if (!existsSync(dir)) {
     mkdirSync(WORK_DIR, { recursive: true });
     console.error(`Cloning into ${dir}`);
@@ -224,7 +257,7 @@ async function sonarPages<T extends object>(
     const { total } = pagingOf(body);
     if (page * PAGE_SIZE >= total) return pages;
     if ((page + 1) * PAGE_SIZE > SONAR_RESULT_LIMIT) {
-      console.error(`Warning: ${endpoint} has ${total} results; SonarCloud only serves the first ${SONAR_RESULT_LIMIT}`);
+      console.error(`Warning: ${endpoint} has ${clean(String(total))} results; SonarCloud only serves the first ${SONAR_RESULT_LIMIT}`);
       return pages;
     }
   }
@@ -456,10 +489,15 @@ export function rankFile(
 
 // --- Putting it together ---------------------------------------------------
 
+/** Reads a target yaml, which must be inside targets/. */
+export function readTarget(yamlPath: string): Target {
+  return parseTargetYaml(readFileSync(inside(TARGETS_DIR, yamlPath), "utf8"));
+}
+
 export async function scout(yamlPath: string): Promise<RankedFunction[]> {
   const token = process.env.SONAR_TOKEN?.trim();
   if (!token) throw new Error("Set the SONAR_TOKEN environment variable first");
-  const target = parseTargetYaml(readFileSync(yamlPath, "utf8"));
+  const target = readTarget(yamlPath);
 
   const cloneDir = syncClone(target.repo);
   const churn = readChurn(cloneDir);
@@ -475,7 +513,7 @@ export async function scout(yamlPath: string): Promise<RankedFunction[]> {
   let attached = 0;
   let misplaced = 0;
   for (const path of paths) {
-    const functions = findFunctions(readFileSync(join(cloneDir, path), "utf8"));
+    const functions = findFunctions(readFileSync(inside(cloneDir, join(cloneDir, path)), "utf8"));
     const fileIssues = issues.get(path) ?? [];
     allowedIssues += fileIssues.length;
     for (const { line, rule } of fileIssues) {
@@ -493,7 +531,7 @@ export async function scout(yamlPath: string): Promise<RankedFunction[]> {
 
   for (const entry of target.include) {
     if (entry.includes("::") && !ranked.has(entry)) {
-      console.error(`Warning: included function ${entry} was not found, or is excluded`);
+      console.error(`Warning: included function ${clean(entry)} was not found, or is excluded`);
     }
   }
   const unmeasured = paths.filter((path) => !measures.has(path)).length;
@@ -513,7 +551,7 @@ export async function scout(yamlPath: string): Promise<RankedFunction[]> {
 function printTable(rows: RankedFunction[]): void {
   const width = Math.max("Function".length, ...rows.map((row) => row.target.length));
   const line = (rank: string, score: string, name: string, why: string) =>
-    console.log(`${rank.padStart(2)}  ${score.padStart(5)}  ${name.padEnd(width)}  ${why}`);
+    console.log(clean(`${rank.padStart(2)}  ${score.padStart(5)}  ${name.padEnd(width)}  ${why}`));
   line("#", "Score", "Function", "Why");
   line("--", "-----", "-".repeat(width), "---");
   rows.forEach((row, index) => line(String(index + 1), row.score.toFixed(1), row.target, row.reasons.join("; ")));
@@ -524,14 +562,14 @@ async function main(): Promise<void> {
   if (!yamlPath) throw new Error("Usage: npx tsx integrations/sonar/scout.ts <target.yaml>");
   const ranked = await scout(yamlPath);
   const output = join(WORK_DIR, "scout.json");
-  writeFileSync(output, `${JSON.stringify(ranked, null, 2)}\n`);
+  writeFileSync(inside(WORK_DIR, output), `${JSON.stringify(ranked, null, 2)}\n`);
   printTable(ranked.slice(0, 10));
   console.log(`\nWrote ${ranked.length} functions to ${output}`);
 }
 
 if (/[\\/]scout\.ts$/.test(process.argv[1] ?? "")) {
   main().catch((error: unknown) => {
-    console.error(`scout: ${error instanceof Error ? error.message : "unknown error"}`);
+    console.error(`scout: ${error instanceof Error ? clean(error.message) : "unknown error"}`);
     process.exitCode = 1;
   });
 }
