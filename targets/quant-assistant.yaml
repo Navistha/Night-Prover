@@ -1,4 +1,6 @@
-repo: https://github.com/mridul-afk/quant-assistant
+repo: https://github.com/Navistha/quant-assistant
+sonar_organization: navistha
+sonar_project_key: Navistha_quant-assistant
 include:
   - strategy/
   - paper_trading/
