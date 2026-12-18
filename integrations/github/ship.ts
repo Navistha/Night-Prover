@@ -1,14 +1,20 @@
-// Step 1 of shipping a property: have Tirion write its pytest file, then run it.
+// Ships a property.
+// Step 1: have Tirion write its pytest file, then run it.
+// Step 2: if the test passed, open a PR with it and merge or close that PR on SonarCloud's quality gate.
 //
 //   npx tsx integrations/github/ship.ts <property.json> targets/<target>.yaml
 //
 // Run it from the repo root. It works in .np-work/worktrees/<slug> on branch
-// np/<slug>, commits nothing, and records the outcome in .np-work/ship/<slug>.json.
+// np/<slug>, and keeps its state in .np-work/ship/<slug>.json, so it is safe to rerun.
+//
+// Step 2 needs a logged-in gh, and SONAR_TOKEN in the environment. The token is only
+// ever sent to SonarCloud: it is never printed, and child processes do not get it.
 
 import { execFile, execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { git, isAllowed, parseTargetYaml, syncClone } from "../sonar/scout.ts";
+import { setTimeout as sleep } from "node:timers/promises";
+import { git, isAllowed, parseTargetYaml, syncClone, type Target } from "../sonar/scout.ts";
 import { runTirion, type TirionCall, type TirionResult } from "./tirion-call.ts";
 
 const WORK_DIR = resolve(".np-work");
@@ -16,22 +22,67 @@ const SCHEMA = resolve("contracts/property.schema.json");
 const TIRION_TIMEOUT_SECONDS = 900;
 const PYTEST_TIMEOUT_SECONDS = 600;
 const EXIT_CONNECTION_LOST = 75;
+const GATE_URL = "https://sonarcloud.io/api/qualitygates/project_status";
+const GATE_POLL_MS = 30_000;
+const GATE_TIMEOUT_MS = 15 * 60_000;
 const WINDOWS = process.platform === "win32";
 const PY_VERSION = "-3.11"; // for the py launcher
 const PACKAGES = ["pytest", "hypothesis", "pandas", "numpy"];
 
 export interface ShipRecord {
   property: string;
-  status: "tested" | "failed" | "rejected: touched source" | "rejected: check doesn't call target";
+  status:
+    | "tested"
+    | "failed"
+    | "rejected: touched source"
+    | "rejected: check doesn't call target"
+    | "SHIPPED"
+    | "REJECTED" // by the quality gate
+    | "INCONCLUSIVE"; // no gate result in time; the PR is still open
   reason?: string;
   branch: string;
-  worktree?: string; // absent if discarded or never created
+  worktree?: string; // absent if removed or never created
   testFile?: string;
   changedFiles: string[];
   pytest?: { result: "passed" | "failed" | "error"; summary: string; output: string };
   sessionIds: string[];
   costUsd?: number;
+  coverage?: Coverage;
+  pr?: { number: number; url: string };
+  gate?: Gate;
   at: string;
+}
+
+/** From a run of the property's own strategy and check, separate from the pytest run. */
+interface Coverage {
+  examples: number;
+  binsHit: string[];
+  binsMissed: string[];
+}
+
+interface Gate {
+  status: "OK" | "ERROR" | "NO_RESULT";
+  failedConditions: string[];
+  detail?: string; // what SonarCloud last said, if there was no result
+}
+
+function slugOf(property: Property): string {
+  return property.id.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+}
+
+function recordPath(slug: string): string {
+  return join(WORK_DIR, "ship", `${slug}.json`);
+}
+
+function loadRecord(slug: string): ShipRecord | undefined {
+  const path = recordPath(slug);
+  return existsSync(path) ? (JSON.parse(readFileSync(path, "utf8")) as ShipRecord) : undefined;
+}
+
+function saveRecord(slug: string, record: ShipRecord): ShipRecord {
+  mkdirSync(join(WORK_DIR, "ship"), { recursive: true });
+  writeFileSync(recordPath(slug), `${JSON.stringify(record, null, 2)}\n`);
+  return record;
 }
 
 // --- Property --------------------------------------------------------------
@@ -76,7 +127,10 @@ function schemaErrors(value: unknown, schema: Schema, at = "property"): string[]
 interface Property {
   id: string;
   target: string;
+  claim: string;
+  strategy: string;
   check: string;
+  bins: { name: string; predicate: string }[];
 }
 
 export function readProperty(path: string): Property {
@@ -176,7 +230,8 @@ export function callsTarget(python: string, check: string, fn: string): boolean 
   return answer === "yes";
 }
 
-function runPytest(python: string, worktree: string, testFile: string): Promise<NonNullable<ShipRecord["pytest"]>> {
+/** The environment for running generated code. */
+function pythonEnv(): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {
     ...process.env,
     PYTHONDONTWRITEBYTECODE: "1",
@@ -187,9 +242,13 @@ function runPytest(python: string, worktree: string, testFile: string): Promise<
   // These could swap in another Python's packages, pytest included.
   delete env.PYTHONPATH;
   delete env.PYTHONHOME;
+  return env;
+}
+
+function runPytest(python: string, worktree: string, testFile: string): Promise<NonNullable<ShipRecord["pytest"]>> {
   // `-m pytest` runs the venv's own pytest and puts the worktree on sys.path, so the test can import the target.
   const args = ["-m", "pytest", "-q", "--color=no", "-p", "no:cacheprovider", "--rootdir", worktree, testFile];
-  const options = { cwd: worktree, env, timeout: PYTEST_TIMEOUT_SECONDS * 1000, maxBuffer: 64 * 1024 * 1024 };
+  const options = { cwd: worktree, env: pythonEnv(), timeout: PYTEST_TIMEOUT_SECONDS * 1000, maxBuffer: 64 * 1024 * 1024 };
   return new Promise((done) => {
     execFile(python, args, options, (error, stdout, stderr) => {
       const output = `${stdout}${stderr}`.trim();
@@ -198,6 +257,52 @@ function runPytest(python: string, worktree: string, testFile: string): Promise<
       done({ result, summary, output });
     });
   });
+}
+
+/** Runs the property the way property.schema.json describes, counting examples and the bins they hit. */
+function measureCoverage(python: string, worktree: string, property: Property): Coverage {
+  const code = [
+    "import json, sys",
+    "sys.path.insert(0, sys.argv[1])",
+    "prop = json.loads(sys.stdin.buffer.read())",
+    "from hypothesis import given, settings",
+    "ns = {}",
+    "exec(prop['strategy'], ns)",
+    "exec(prop['check'], ns)",
+    "examples = 0",
+    "hit = set()",
+    "def run(**inputs):",
+    "    global examples",
+    "    examples += 1",
+    "    for item in prop['bins']:",
+    "        if item['name'] not in hit and eval(item['predicate'], {**ns, **inputs}):",
+    "            hit.add(item['name'])",
+    "    ns['check'](**inputs)",
+    "settings(deadline=None, database=None)(given(**ns['strategies'])(run))()",
+    "print()",
+    "print(json.dumps({'examples': examples, 'hit': sorted(hit)}))",
+  ].join("\n");
+  let output: string;
+  try {
+    output = execFileSync(python, ["-I", "-B", "-c", code, worktree], {
+      cwd: worktree,
+      env: pythonEnv(),
+      input: JSON.stringify(property),
+      encoding: "utf8",
+      timeout: PYTEST_TIMEOUT_SECONDS * 1000,
+      maxBuffer: 64 * 1024 * 1024,
+      stdio: ["pipe", "pipe", "inherit"],
+    });
+  } catch {
+    throw new Error("The property failed, or could not run, while counting examples and bins; no PR was opened");
+  }
+  const { examples, hit } = JSON.parse(output.trim().split(/\r?\n/).pop() ?? "") as { examples: number; hit: string[] };
+  const names = property.bins.map((bin) => bin.name);
+  return {
+    examples,
+    binsHit: names.filter((name) => hit.includes(name)),
+    binsMissed: names.filter((name) => !hit.includes(name)),
+  };
 }
 
 // --- Step 1 ----------------------------------------------------------------
@@ -212,7 +317,7 @@ export async function writeTest(
   const [file, fn] = property.target.split("::");
   if (!isAllowed(file, target, fn)) throw new Error(`${property.target} is not allowed by ${yamlPath}`);
 
-  const slug = property.id.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+  const slug = slugOf(property);
   const branch = `np/${slug}`;
   const worktree = join(WORK_DIR, "worktrees", slug);
   const testName = `test_${slug.replaceAll("-", "_")}.py`;
@@ -226,12 +331,7 @@ export async function writeTest(
     sessionIds: [],
     at: new Date().toISOString(),
   };
-  const finish = (): ShipRecord => {
-    const dir = join(WORK_DIR, "ship");
-    mkdirSync(dir, { recursive: true });
-    writeFileSync(join(dir, `${slug}.json`), `${JSON.stringify(record, null, 2)}\n`);
-    return record;
-  };
+  const finish = (): ShipRecord => saveRecord(slug, record);
 
   if (!callsTarget(python, property.check, fn)) {
     record.status = "rejected: check doesn't call target";
@@ -291,6 +391,227 @@ export async function writeTest(
   return finish();
 }
 
+// --- Step 2 ----------------------------------------------------------------
+
+export type GhCall = (args: string[]) => string;
+
+function runGh(args: string[]): string {
+  const env: NodeJS.ProcessEnv = { ...process.env, GH_PROMPT_DISABLED: "1" };
+  delete env.SONAR_TOKEN;
+  try {
+    return execFileSync("gh", args, { env, encoding: "utf8", timeout: 120_000, stdio: ["ignore", "pipe", "inherit"] });
+  } catch {
+    throw new Error(`gh ${args.slice(0, 2).join(" ")} failed`); // gh has already said why on stderr
+  }
+}
+
+function ownerRepo(repo: string): string {
+  const match = /^(?:https:\/\/(?:[^/@]+@)?github\.com\/|ssh:\/\/git@github\.com\/|git@github\.com:)([\w.-]+\/[\w.-]+?)(?:\.git)?\/*$/.exec(repo);
+  if (!match) throw new Error("repo in the target yaml is not a GitHub repository URL");
+  return match[1];
+}
+
+function readSonarToken(): string {
+  const token = process.env.SONAR_TOKEN?.trim();
+  if (!token) throw new Error("Set the SONAR_TOKEN environment variable first");
+  // fetch quotes an invalid header value in its error, which would print the token.
+  if (!/^[\x21-\x7e]+$/.test(token)) throw new Error("SONAR_TOKEN contains characters a token cannot have");
+  return token;
+}
+
+/** Commits the test file alone. Does nothing if an earlier run already did. */
+function commitTest(worktree: string, testFile: string, title: string): void {
+  const base = git(["merge-base", "origin/main", "HEAD"], worktree).trim();
+  const changed = changedSince(base, worktree);
+  if (changed.length !== 1 || changed[0] !== testFile) {
+    throw new Error(`Expected only ${testFile} to differ from main in ${worktree}, but found: ${changed.join(", ") || "nothing"}`);
+  }
+  if (!git(["status", "--porcelain", "--", testFile], worktree).trim()) return;
+  git(["add", "--", testFile], worktree);
+  git(["commit", "--quiet", "-m", title, "--", testFile], worktree);
+}
+
+function prBody(property: Property, record: ShipRecord, coverage: Coverage): string {
+  const list = (names: string[]) => names.map((name) => `\`${name}\``).join(", ") || "none";
+  const missed = coverage.binsMissed.length > 0 ? ` (missed: ${list(coverage.binsMissed)})` : "";
+  return [
+    `**Claim:** ${property.claim}`,
+    "",
+    `- Property id: \`${property.id}\``,
+    `- Target function: \`${property.target}\``,
+    `- Examples run: ${coverage.examples}`,
+    `- Bins hit: ${coverage.binsHit.length} of ${property.bins.length}: ${list(coverage.binsHit)}${missed}`,
+    `- Tirion session_id: ${list(record.sessionIds)}`,
+    "",
+    "Examples and bins were counted in a separate run of the property's strategy and check, not in the pytest run.",
+  ].join("\n");
+}
+
+/** An open PR for the branch that the record does not know about, left by a run that stopped early. */
+function findOpenPr(gh: GhCall, repo: string, branch: string): ShipRecord["pr"] {
+  const args = ["pr", "list", "--repo", repo, "--head", branch, "--base", "main", "--state", "open"];
+  const found = JSON.parse(gh([...args, "--json", "number,url,isCrossRepository"])) as {
+    number: number;
+    url: string;
+    isCrossRepository: boolean;
+  }[];
+  const own = found.find((pr) => !pr.isCrossRepository); // --head also matches the same branch name in other forks
+  return own && { number: own.number, url: own.url };
+}
+
+function prState(gh: GhCall, repo: string, number: number): string {
+  return (JSON.parse(gh(["pr", "view", String(number), "--repo", repo, "--json", "state"])) as { state: string }).state;
+}
+
+interface GateResponse {
+  projectStatus?: {
+    status?: string;
+    conditions?: { status: string; metricKey: string; comparator?: string; errorThreshold?: string; actualValue?: string }[];
+  };
+}
+
+/** Asks once. A `NO_RESULT` answer means ask again later. */
+async function readGate(projectKey: string, pullRequest: number, token: string): Promise<Gate> {
+  const waiting = (detail: string): Gate => ({ status: "NO_RESULT", failedConditions: [], detail });
+  const query = new URLSearchParams({ projectKey, pullRequest: String(pullRequest) });
+  let response: Response;
+  let body: GateResponse;
+  try {
+    response = await fetch(`${GATE_URL}?${query}`, {
+      headers: { Authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(30_000),
+    });
+    if (response.status === 404) return waiting("SonarCloud has no analysis for this PR");
+    if (response.status === 429 || response.status >= 500) return waiting(`SonarCloud answered HTTP ${response.status}`);
+    body = response.ok ? ((await response.json()) as GateResponse) : {};
+  } catch {
+    return waiting("SonarCloud could not be reached");
+  }
+  if (!response.ok) {
+    const hint = response.status === 401 ? " (check that SONAR_TOKEN is valid)" : "";
+    throw new Error(`SonarCloud qualitygates/project_status answered HTTP ${response.status}${hint}`);
+  }
+
+  const gate = body.projectStatus;
+  if (gate?.status === "OK") return { status: "OK", failedConditions: [] };
+  if (gate?.status !== "ERROR") return waiting(`SonarCloud's gate status is ${gate?.status ?? "missing"}`);
+  const failedConditions = (gate.conditions ?? [])
+    .filter((condition) => condition.status === "ERROR")
+    .map(({ metricKey, actualValue, comparator, errorThreshold }) => {
+      const sign = comparator === "GT" ? ">" : comparator === "LT" ? "<" : (comparator ?? "vs");
+      return `${metricKey}: ${actualValue ?? "no value"} (fails if ${sign} ${errorThreshold ?? "unknown"})`;
+    });
+  return { status: "ERROR", failedConditions };
+}
+
+async function waitForGate(ask: () => Promise<Gate>, pollMs: number, timeoutMs: number): Promise<Gate> {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const gate = await ask();
+    const left = deadline - Date.now();
+    if (gate.status !== "NO_RESULT" || left <= 0) return gate;
+    console.error(`${gate.detail}; waiting`);
+    await sleep(Math.min(pollMs, left));
+  }
+}
+
+function removeWorktree(slug: string, record: ShipRecord): ShipRecord {
+  if (!record.worktree) return record;
+  if (existsSync(record.worktree)) {
+    const gitDir = git(["rev-parse", "--path-format=absolute", "--git-common-dir"], record.worktree).trim();
+    git(["worktree", "remove", record.worktree], gitDir); // no --force: everything in it should be committed
+  }
+  record.worktree = undefined;
+  return saveRecord(slug, record);
+}
+
+/** Opens, or resumes, the PR of a property whose test passed, and settles it on the quality gate. */
+export async function shipTest(
+  property: Property,
+  target: Target,
+  record: ShipRecord,
+  { gh = runGh, pollMs = GATE_POLL_MS, timeoutMs = GATE_TIMEOUT_MS }: { gh?: GhCall; pollMs?: number; timeoutMs?: number } = {},
+): Promise<ShipRecord> {
+  const slug = slugOf(property);
+  const settle = (status: "SHIPPED" | "REJECTED"): ShipRecord => {
+    record.status = status;
+    record.at = new Date().toISOString();
+    saveRecord(slug, record); // before the cleanup, which a rerun can finish
+    return removeWorktree(slug, record);
+  };
+  const token = readSonarToken(); // before anything is pushed
+  const repo = ownerRepo(target.repo);
+
+  if (!record.pr) {
+    record.pr = findOpenPr(gh, repo, record.branch);
+    if (!record.pr) {
+      const { worktree, testFile } = record;
+      if (!worktree || !testFile || !existsSync(worktree)) throw new Error(`The worktree of ${property.id} is gone; nothing to push`);
+      const title = `Night Prover: ${property.claim.replace(/\s+/g, " ").trim()}`;
+      console.error("Counting examples and bins");
+      record.coverage = measureCoverage(ensureVenv(), worktree, property);
+      commitTest(worktree, testFile, title);
+      console.error(`Pushing ${record.branch} to ${repo}`);
+      git(["push", "--quiet", target.repo, `refs/heads/${record.branch}:refs/heads/${record.branch}`], worktree);
+      const body = prBody(property, record, record.coverage);
+      const args = ["pr", "create", "--repo", repo, "--base", "main", "--head", record.branch, "--title", title, "--body", body];
+      const url = gh(args).trim().split(/\r?\n/).pop() ?? "";
+      const number = Number(/\/pull\/(\d+)$/.exec(url)?.[1]);
+      if (!number) throw new Error("gh pr create did not print a PR URL; rerun to pick up the PR if it was opened");
+      record.pr = { number, url };
+    }
+    saveRecord(slug, record);
+  }
+
+  const { number, url } = record.pr;
+  console.error(`PR ${url}`);
+  // An earlier run may have stopped between settling the PR and saving that.
+  const state = prState(gh, repo, number);
+  if (state === "MERGED") return settle("SHIPPED");
+  if (state !== "OPEN") {
+    if (record.gate?.status === "ERROR") return settle("REJECTED");
+    throw new Error(`${url} was closed by someone else; reopen it and run again`);
+  }
+
+  const gate = await waitForGate(() => readGate(target.projectKey, number, token), pollMs, timeoutMs);
+  record.gate = gate;
+  record.reason = undefined;
+  if (gate.status === "NO_RESULT") {
+    record.status = "INCONCLUSIVE";
+    record.reason = `no gate result after ${Math.round(timeoutMs / 60_000)} minutes: ${gate.detail}`;
+    record.at = new Date().toISOString();
+    return saveRecord(slug, record);
+  }
+  if (gate.status === "OK") {
+    saveRecord(slug, record);
+    gh(["pr", "merge", String(number), "--repo", repo, "--merge", "--delete-branch"]);
+    if (prState(gh, repo, number) !== "MERGED") throw new Error(`${url} is not merged yet; run again later`);
+    return settle("SHIPPED");
+  }
+  const conditions = gate.failedConditions.length > 0 ? gate.failedConditions : ["SonarCloud listed no failed condition"];
+  record.reason = `quality gate failed: ${conditions.join("; ")}`;
+  saveRecord(slug, record);
+  const comment = ["SonarCloud's quality gate failed:", "", ...conditions.map((condition) => `- ${condition}`)].join("\n");
+  gh(["pr", "close", String(number), "--repo", repo, "--comment", comment]);
+  return settle("REJECTED");
+}
+
+/** Both steps, continuing from the saved record. */
+export async function ship(propertyPath: string, yamlPath: string): Promise<ShipRecord> {
+  const property = readProperty(propertyPath);
+  const target = parseTargetYaml(readFileSync(yamlPath, "utf8"));
+  const slug = slugOf(property);
+  const saved = loadRecord(slug);
+  if (saved && saved.property !== property.id) throw new Error(`${recordPath(slug)} belongs to ${saved.property}`);
+  if (saved?.status === "SHIPPED" || saved?.status === "REJECTED") {
+    console.error(`Already ${saved.status}; skipping`);
+    return removeWorktree(slug, saved);
+  }
+  const passed = (record: ShipRecord) => record.status === "tested" && record.pytest?.result === "passed";
+  const record = saved && (saved.pr || passed(saved)) ? saved : await writeTest(propertyPath, yamlPath);
+  return record.pr || passed(record) ? shipTest(property, target, record) : record;
+}
+
 function printSummary(record: ShipRecord): void {
   const line = (label: string, value: string) => console.log(`${label.padEnd(16)}${value}`);
   line("Property", record.property);
@@ -300,6 +621,8 @@ function printSummary(record: ShipRecord): void {
   line("Tirion session", record.sessionIds.join(", ") || "none");
   line("Estimated cost", record.costUsd === undefined ? "unknown" : `$${record.costUsd.toFixed(4)}`);
   line("Worktree", record.worktree ?? (record.status === "rejected: touched source" ? "discarded" : "none"));
+  if (record.pr) line("PR", record.pr.url);
+  if (record.gate) line("Quality gate", record.gate.status);
   if (record.pytest && record.pytest.result !== "passed") console.log(`\n${record.pytest.output}`);
 }
 
@@ -308,10 +631,11 @@ async function main(): Promise<void> {
   if (!propertyPath || !yamlPath) {
     throw new Error("Usage: npx tsx integrations/github/ship.ts <property.json> <target.yaml>");
   }
-  const record = await writeTest(propertyPath, yamlPath);
+  const record = await ship(propertyPath, yamlPath);
   printSummary(record);
-  // A failing property is a finding, not a failure of this step.
-  if (record.status !== "tested" || record.pytest?.result === "error") process.exitCode = 1;
+  // A failing property or gate is a finding, not a failure of this script.
+  const finished = ["tested", "SHIPPED", "REJECTED"].includes(record.status);
+  if (!finished || record.pytest?.result === "error") process.exitCode = 1;
 }
 
 if (/[\\/]ship\.ts$/.test(process.argv[1] ?? "")) {
