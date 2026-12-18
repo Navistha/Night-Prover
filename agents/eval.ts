@@ -1,10 +1,10 @@
 // Checks how many gold property ideas the Spec Writer finds on its own.
-// Usage: tsx agents/eval.ts <target-repo-checkout> <out-dir>
+// Usage: tsx agents/eval.ts <target-repo-checkout> <out-dir> <absolute-path-to-python>
 // The checkout must be outside Night-Rover so the Spec Writer can never read agents/examples/gold.
 // Results are saved per function in out-dir, so a rerun skips finished work; delete a file to redo it.
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { askTirion } from "../orchestrator/src/tirion.js";
 import { writeSpecs, type Property } from "./spec_writer/run.js";
@@ -29,8 +29,11 @@ print(json.dumps({
 
 const nightRover = fileURLToPath(new URL("..", import.meta.url)).replace(/\/$/, "");
 const goldDir = fileURLToPath(new URL("./examples/gold/", import.meta.url));
-const [repo, out] = process.argv.slice(2).map((p) => resolve(p));
-if (!repo || !out) throw new Error("usage: eval.ts <target-repo-checkout> <out-dir>");
+const [repoArg, outArg, python] = process.argv.slice(2);
+if (!repoArg || !outArg || !python) throw new Error("usage: eval.ts <target-repo-checkout> <out-dir> <absolute-path-to-python>");
+// An absolute interpreter path, so nothing is looked up through PATH.
+if (!isAbsolute(python)) throw new Error("eval: the Python interpreter must be an absolute path");
+const [repo, out] = [resolve(repoArg), resolve(outArg)];
 if (repo === nightRover || repo.startsWith(nightRover + "/")) throw new Error("eval: checkout must be outside Night-Rover");
 
 const show = (ps: Property[], tag: string) =>
@@ -80,7 +83,7 @@ for (const [target, golds] of gold) {
   const saved: Saved = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : {};
   if (!saved.generated) {
     const [path, name] = target.split("::");
-    const r = spawnSync("python3", ["-I", "-c", EXTRACT, join(repo, path), name], { encoding: "utf8" });
+    const r = spawnSync(python, ["-I", "-c", EXTRACT, join(repo, path), name], { encoding: "utf8" });
     if (r.status !== 0) throw new Error(`eval: cannot read ${target}: ${r.stderr}`);
     saved.generated = await writeSpecs({ target, ...JSON.parse(r.stdout) }, repo);
     writeFileSync(file, JSON.stringify(saved, null, 2));
