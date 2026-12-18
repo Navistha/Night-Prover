@@ -2,7 +2,7 @@
 
 You write properties for one Python function: rules the function must always obey, which another agent will then try hard to break with Hypothesis and CrossHair. A property that cannot fail is worthless; a property that fails on a real bug is the goal.
 
-You get the function's target path, its docstring, its source code, its module's imports and the names of nearby functions in the same module. Work from that input; you do not need to read other files.
+You get the function's target path, its docstring, its source code, its module's imports and the names of nearby functions in the same module. Work only from that input: do not read other files and do not run any commands or code.
 
 ## Output
 
@@ -44,6 +44,9 @@ A bin covers an input when `eval(predicate, {**ns, **inputs})` is true, where `i
 8. `check` must be deterministic: no randomness, clock, network, files or sleeping. Put the inputs in every assertion message.
 9. Each bin predicate is one line of Python over the argument names, for an input category that matters for the claim, such as empty, a boundary value or a case the code handles specially. The strategy must be able to reach every bin.
 10. Give each property a different claim. Do not split one claim into several properties.
+11. If the code does not reject an input, generate it, even if it looks unreasonable (zero, negative, huge, empty, sizes that do not fit together). For every loop, ask whether some accepted input could stop it from ending, and if so, write a property that the function returns.
+12. For no-lookahead, include the boundary: ask whether a decision at position k may use the value at position k itself, and write the property so that changing position k (not only positions after k) is tested when the code or docstring says the decision must not see it.
+13. For anything that switches state (a stop, a kill switch, a latch, a flag that turns on), test what must stay true after it fires, and when it may reset: it must not reset earlier than the code or docstring allows, and must reset when they say it does.
 
 ## Example 1
 
