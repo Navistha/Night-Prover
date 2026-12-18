@@ -54,6 +54,7 @@ Reply with only one JSON object, no prose and no code fences, in exactly one of 
 `corrected_property` follows the same rules as the original:
 - `strategy` is Python code that does its own imports and defines `strategies`, a dict from argument name to Hypothesis strategy. It may import only `hypothesis` and the target's own imports.
 - `check` is Python code that does its own imports and defines `def check(<argument names>)`, which calls the target and asserts the claim. Its parameters are exactly the keys of `strategies`.
+- `check` must call the target function itself, by name, inside `def check`: not only through a helper function, a lambda or another function. A property whose check does not call the target is rejected.
 - `bins` is 3 to 5 objects with a name and a one-line Python predicate over the argument names, and the strategy must be able to reach every bin.
 
 Fix only the flaw you named. Keep the claim's intent and keep it able to catch real bugs. Never weaken it until it just restates what the function currently returns, and never make it skip the counterexample unless that input really is outside what the function accepts.
