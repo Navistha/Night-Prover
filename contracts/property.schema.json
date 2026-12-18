@@ -1,3 +1,97 @@
 {
-  "$comment": "TODO: define the property schema"
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "property.schema.json",
+  "title": "Property",
+  "description": "A rule a target function must always obey. Run it like this: ns = {}; exec(strategy, ns); exec(check, ns); hypothesis.given(**ns['strategies'])(ns['check'])(). A bin covers an input when eval(predicate, ns, inputs) is true, where inputs maps argument names to generated values.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "target", "claim", "strategy", "check", "bins", "state", "round", "rewrites", "history"],
+  "properties": {
+    "id": {
+      "description": "<module>.<function>#<short-slug>",
+      "type": "string",
+      "pattern": "^[A-Za-z_][A-Za-z0-9_.]*\\.[A-Za-z_][A-Za-z0-9_]*#[a-z0-9]+(-[a-z0-9]+)*$"
+    },
+    "target": {
+      "description": "path/file.py::function, path relative to the target repo root.",
+      "type": "string",
+      "pattern": "^[^:]+\\.py::[A-Za-z_][A-Za-z0-9_]*$"
+    },
+    "claim": {
+      "description": "One plain-English sentence.",
+      "type": "string",
+      "minLength": 1
+    },
+    "strategy": {
+      "description": "Python code that does its own imports and defines `strategies`: a dict from argument name to Hypothesis strategy.",
+      "type": "string",
+      "minLength": 1
+    },
+    "check": {
+      "description": "Python code that does its own imports and defines `def check(<argument names>)`: calls the target and asserts the claim. Its parameters are exactly the keys of `strategies`.",
+      "type": "string",
+      "minLength": 1
+    },
+    "bins": {
+      "description": "Named input categories we want covered.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "predicate"],
+        "properties": {
+          "name": { "type": "string", "minLength": 1 },
+          "predicate": {
+            "description": "One-line Python expression over the argument names.",
+            "type": "string",
+            "pattern": "^[^\\n]+$"
+          }
+        }
+      }
+    },
+    "state": {
+      "description": "Current pipeline state; values are defined in contracts/states.md.",
+      "type": "string",
+      "minLength": 1
+    },
+    "round": { "type": "integer", "minimum": 0 },
+    "rewrites": { "type": "integer", "minimum": 0 },
+    "history": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["state", "at", "note"],
+        "properties": {
+          "state": { "type": "string", "minLength": 1 },
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})$"
+          },
+          "note": { "type": "string" }
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "id": "textwrap.wrap#lines-within-width",
+      "target": "textwrap.py::wrap",
+      "claim": "Every line returned by wrap(text, width) is at most width characters long.",
+      "strategy": "from hypothesis import strategies as st\nstrategies = {\"text\": st.text(), \"width\": st.integers(min_value=1, max_value=80)}\n",
+      "check": "from textwrap import wrap\n\ndef check(text, width):\n    for line in wrap(text, width):\n        assert len(line) <= width, (line, width)\n",
+      "bins": [
+        { "name": "empty", "predicate": "text == ''" },
+        { "name": "longer-than-width", "predicate": "len(text) > width" },
+        { "name": "single-long-word", "predicate": "len(text) > width and not any(c.isspace() for c in text)" }
+      ],
+      "state": "proposed",
+      "round": 1,
+      "rewrites": 0,
+      "history": [
+        { "state": "proposed", "at": "2026-12-18T22:00:00Z", "note": "written by spec_writer" }
+      ]
+    }
+  ]
 }
