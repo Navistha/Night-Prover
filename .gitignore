@@ -35,3 +35,6 @@ Thumbs.db
 
 # Sonar
 .scannerwork/
+
+# Target clones and scout output
+.np-work/

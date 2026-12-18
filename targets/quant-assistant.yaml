@@ -4,7 +4,7 @@ sonar_project_key: Navistha_quant-assistant
 include:
   - strategy/
   - paper_trading/
-  - rag/ingest.py
+  - rag/ingest.py::chunk_text
 exclude:
   - finetune/
   - data/
