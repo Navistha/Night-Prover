@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { isAbsolute } from "node:path";
 
 export type RunResult = { code: number; stdout: string; stderr: string };
 export type Runner = (args: string[]) => Promise<RunResult>;
@@ -14,9 +15,16 @@ const PRICE_PER_MTOK: Record<string, { input: number; output: number }> = {
 const DEFAULT_PRICE = PRICE_PER_MTOK["claude-opus-5-5"];
 const PLAN_LIMIT = /usage limit|plan limit|limit reached/i;
 
+// Absolute path to the tirion executable, from TIRION_BIN, so a PATH entry cannot substitute another program.
+function tirionBin(): string {
+  const bin = process.env.TIRION_BIN;
+  if (!bin || !isAbsolute(bin)) throw new TirionError("set TIRION_BIN to the absolute path of the tirion executable");
+  return bin;
+}
+
 const defaultRunner: Runner = (args) =>
   new Promise((resolve, reject) => {
-    const p = spawn("tirion", args, { stdio: ["ignore", "pipe", "pipe"] });
+    const p = spawn(tirionBin(), args, { stdio: ["ignore", "pipe", "pipe"] });
     let stdout = "";
     let stderr = "";
     p.stdout.on("data", (d) => (stdout += d));

@@ -2,8 +2,8 @@
 // scout -> spec_writer -> prover (rounds) <-> triage -> vacuity -> shipper -> reporter.
 // State is saved after every property change; a rerun skips work already done (contracts/states.md).
 // Every event is logged to runs/<date>/run.log and runs/<date>/events.jsonl (log/log.ts).
-import { mkdirSync, readFileSync } from "node:fs";
-import { basename, join } from "node:path";
+import { mkdirSync, readFileSync, realpathSync } from "node:fs";
+import { basename, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse } from "yaml";
 import { move, openState, type Property, type Target } from "./state/store.js";
@@ -16,8 +16,12 @@ import { vacuity } from "./stages/vacuity.js";
 import { shipper } from "./stages/shipper.js";
 import { reporter } from "./stages/reporter.js";
 
-const yamlPath = process.argv[2];
-if (!yamlPath) throw new Error("usage: pipeline.ts targets/<name>.yaml");
+const arg = process.argv[2];
+if (!arg) throw new Error("usage: pipeline.ts targets/<name>.yaml");
+// Only files inside the repo's targets/ folder are accepted (no ../ or absolute paths elsewhere).
+const targetsDir = realpathSync(fileURLToPath(new URL("../../targets/", import.meta.url)));
+const yamlPath = realpathSync(arg);
+if (!yamlPath.startsWith(targetsDir + sep)) throw new Error(`target file '${arg}' must be inside ${targetsDir}`);
 const cfg = parse(readFileSync(yamlPath, "utf8"));
 const name = basename(yamlPath).replace(/\.ya?ml$/, "");
 const runsRoot = fileURLToPath(new URL("../../runs/", import.meta.url));
