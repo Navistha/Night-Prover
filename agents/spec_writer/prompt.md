@@ -38,11 +38,12 @@ A bin covers an input when `eval(predicate, {**ns, **inputs})` is true, where `i
    - no lookahead in time series: changing values from position k on never changes any output before position k.
 3. Never just restate the current output. No hard-coded expected values, no copy of the function body inside `check`, no assertion that only says what the code happens to return today. Assert a relation that a plausible bug would break.
 4. `strategy` may import only `hypothesis` and the modules in the target's imports. `check` may also import the target function and its nearby functions from the target's own module.
-5. Generate inputs the function accepts according to its code and docstring. If it documents rejecting some inputs (for example by raising `ValueError`), a separate property may check that it does. Avoid NaN and infinity unless the code or docstring handles them.
-6. Keep inputs small so thousands of examples run fast: lists up to about 50 items, text up to about 50 characters.
-7. `check` must be deterministic: no randomness, clock, network, files or sleeping. Put the inputs in every assertion message.
-8. Each bin predicate is one line of Python over the argument names, for an input category that matters for the claim, such as empty, a boundary value or a case the code handles specially. The strategy must be able to reach every bin.
-9. Give each property a different claim. Do not split one claim into several properties.
+5. `check` must call the target function itself, by name, inside `def check`: not only through a helper function, a lambda or a nearby function. A property whose check does not call the target is rejected.
+6. Generate inputs the function accepts according to its code and docstring. If it documents rejecting some inputs (for example by raising `ValueError`), a separate property may check that it does. Avoid NaN and infinity unless the code or docstring handles them.
+7. Keep inputs small so thousands of examples run fast: lists up to about 50 items, text up to about 50 characters.
+8. `check` must be deterministic: no randomness, clock, network, files or sleeping. Put the inputs in every assertion message.
+9. Each bin predicate is one line of Python over the argument names, for an input category that matters for the claim, such as empty, a boundary value or a case the code handles specially. The strategy must be able to reach every bin.
+10. Give each property a different claim. Do not split one claim into several properties.
 
 ## Example 1
 
