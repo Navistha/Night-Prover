@@ -1,0 +1,20 @@
+{
+  "id": "strategy.risk.apply_stop_loss#flat-until-signal-flips",
+  "target": "strategy/risk.py::apply_stop_loss",
+  "claim": "Once the stop-loss zeroes a position, the position stays flat until the raw signal changes side.",
+  "strategy": "from hypothesis import strategies as st\nday = st.tuples(st.floats(min_value=-0.3, max_value=0.3), st.sampled_from([-1.0, -0.5, 0.0, 0.5, 1.0]))\nstrategies = {\n    'days': st.lists(day, min_size=2, max_size=60),\n    'stop_loss_pct': st.floats(min_value=0.01, max_value=0.3),\n}\n",
+  "check": "import numpy as np\nimport pandas as pd\nfrom strategy.risk import RiskLimits, apply_stop_loss\n\ndef check(days, stop_loss_pct):\n    price = pd.Series(100 * np.cumprod([1 + r for r, _ in days]))\n    positions = pd.Series([p for _, p in days])\n    adjusted = apply_stop_loss(price, positions, RiskLimits(stop_loss_pct=stop_loss_pct))\n    stopped_side = 0\n    for i in range(len(days)):\n        side = np.sign(positions[i])\n        if stopped_side != 0 and side != stopped_side:\n            stopped_side = 0\n        if stopped_side != 0:\n            assert adjusted[i] == 0, f'day {i}: position {adjusted[i]} after stop-loss, signal still {positions[i]}'\n        elif side != 0 and adjusted[i] == 0:\n            stopped_side = side\n",
+  "bins": [
+    { "name": "move-beyond-stop", "predicate": "any(abs(r) > stop_loss_pct for r, _ in days)" },
+    { "name": "short-positions", "predicate": "any(p < 0 for _, p in days)" },
+    { "name": "signal-flips", "predicate": "any(a[1] * b[1] < 0 for a, b in zip(days, days[1:]))" },
+    { "name": "same-side-run", "predicate": "any(a[1] == b[1] == c[1] != 0 for a, b, c in zip(days, days[1:], days[2:]))" },
+    { "name": "always-flat", "predicate": "all(p == 0 for _, p in days)" }
+  ],
+  "state": "proposed",
+  "round": 1,
+  "rewrites": 0,
+  "history": [
+    { "state": "proposed", "at": "2026-12-18T12:00:00Z", "note": "hand-written gold property" }
+  ]
+}

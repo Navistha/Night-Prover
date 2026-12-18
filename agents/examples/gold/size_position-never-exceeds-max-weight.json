@@ -1,0 +1,20 @@
+{
+  "id": "strategy.risk.size_position#never-exceeds-max-weight",
+  "target": "strategy/risk.py::size_position",
+  "claim": "Every final position from size_position is a number at most max_position_weight in absolute value.",
+  "strategy": "from hypothesis import strategies as st\nday = st.tuples(st.floats(min_value=-0.3, max_value=0.3), st.floats(min_value=-1.0, max_value=1.0))\nstrategies = {\n    'days': st.lists(day, min_size=1, max_size=80),\n    'max_position_weight': st.floats(min_value=0.01, max_value=1.0),\n    'target_annual_vol': st.floats(min_value=0.01, max_value=1.0),\n}\n",
+  "check": "import numpy as np\nimport pandas as pd\nfrom strategy.risk import RiskLimits, size_position\n\ndef check(days, max_position_weight, target_annual_vol):\n    price = pd.Series(100 * np.cumprod([1 + r for r, _ in days]))\n    raw_signal = pd.Series([s for _, s in days])\n    limits = RiskLimits(max_position_weight=max_position_weight, target_annual_vol=target_annual_vol)\n    final = size_position(raw_signal, price, limits)\n    assert len(final) == len(days)\n    over = final[~(final.abs() <= max_position_weight)]\n    assert over.empty, over\n",
+  "bins": [
+    { "name": "shorter-than-vol-window", "predicate": "len(days) < 21" },
+    { "name": "flat-prices", "predicate": "all(r == 0 for r, _ in days)" },
+    { "name": "low-volatility", "predicate": "len(days) > 21 and all(abs(r) < 0.005 for r, _ in days)" },
+    { "name": "strong-signal", "predicate": "max(abs(s) for _, s in days) > 0.9" },
+    { "name": "crash-day", "predicate": "min(r for r, _ in days) < -0.2" }
+  ],
+  "state": "proposed",
+  "round": 1,
+  "rewrites": 0,
+  "history": [
+    { "state": "proposed", "at": "2026-12-18T12:00:00Z", "note": "hand-written gold property" }
+  ]
+}
