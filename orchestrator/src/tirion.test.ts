@@ -26,9 +26,9 @@ function fake(...results: RunResult[]) {
 test("success parses final_text, session_id and estimates cost", async () => {
   const f = fake({ code: 0, stdout: OK, stderr: "" });
   const r = await askTirion(opts, f.run);
-  assert.equal(r.finalText, "pong");
-  assert.equal(r.sessionId, "sess_c7233552074696f7");
-  assert.equal(r.estimatedCost, (15573 * 4 + 4 * 20) / 1e6);
+  assert.equal(r.final_text, "pong");
+  assert.equal(r.session_id, "sess_c7233552074696f7");
+  assert.equal(r.estimated_cost, (15573 * 4 + 4 * 20) / 1e6);
   assert.deepEqual(f.calls[0], [
     "-p", "hi", "-p", "@a.py",
     "--prompt-permission-mode", "fail-on-ask", "--format", "result-json",
@@ -39,7 +39,7 @@ test("success parses final_text, session_id and estimates cost", async () => {
 test("exit 75 retries once", async () => {
   const f = fake({ code: 75, stdout: "", stderr: "connection lost" }, { code: 0, stdout: OK, stderr: "" });
   const r = await askTirion(opts, f.run);
-  assert.equal(r.finalText, "pong");
+  assert.equal(r.final_text, "pong");
   assert.equal(f.calls.length, 2);
 });
 

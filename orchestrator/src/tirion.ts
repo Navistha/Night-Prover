@@ -28,7 +28,7 @@ const defaultRunner: Runner = (args) =>
 export async function askTirion(
   opts: { prompt: string; files: string[]; cwd: string; mode: string; timeoutS: number },
   run: Runner = defaultRunner,
-): Promise<{ finalText: string; sessionId: string; estimatedCost: number }> {
+): Promise<{ final_text: string; session_id: string; estimated_cost: number }> {
   // A prompt starting with "@" would be read as a file path; "@@" makes it literal.
   const prompt = opts.prompt.startsWith("@") ? `@${opts.prompt}` : opts.prompt;
   const args = [
@@ -53,6 +53,6 @@ export async function askTirion(
   const out = JSON.parse(r.stdout);
   const usage = out.usage?.session ?? {};
   const price = PRICE_PER_MTOK[out.effective_model] ?? DEFAULT_PRICE;
-  const estimatedCost = ((usage.input_tokens ?? 0) * price.input + (usage.output_tokens ?? 0) * price.output) / 1e6;
-  return { finalText: out.final_text ?? "", sessionId: out.session_id ?? "", estimatedCost };
+  const estimated_cost = ((usage.input_tokens ?? 0) * price.input + (usage.output_tokens ?? 0) * price.output) / 1e6;
+  return { final_text: out.final_text ?? "", session_id: out.session_id ?? "", estimated_cost };
 }
