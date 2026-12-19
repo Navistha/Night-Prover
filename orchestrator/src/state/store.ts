@@ -1,10 +1,34 @@
 // Run state in omega-memory: every property change is appended as one record; on load the
 // version with the longest history wins (history only grows), so a restart sees the latest state.
 import { FileMemoryStore, createMemoryRecord } from "@future-agi/omega-memory";
-import type { Property, SpecInput } from "../../../agents/spec_writer/run.js";
+import type { Property as ContractProperty, SpecInput } from "../../../agents/spec_writer/run.js";
 
-export type { Property, SpecInput };
-export type Target = { name: string; repo: string; include: string[]; exclude: string[]; runDir: string };
+export type { SpecInput };
+export type Counterexample = { input: Record<string, unknown>; error: string; repr: string };
+// The contract property plus what the last prover round, triage and the shipper found. The contract allows no extra fields,
+// so use contractProperty() before handing one to a worker or to ship.ts.
+export type Property = ContractProperty & {
+  examples_run?: number;
+  bins_hit?: Record<string, number>;
+  counterexample?: Counterexample | null;
+  verdict_path?: string; // triage's REAL_BUG verdict, relative to the repo root
+  issue_url?: string; // set once the bug is filed
+};
+export type Target = {
+  name: string;
+  yaml: string; // relative to the repo root, e.g. targets/x.yaml
+  repo: string;
+  include: string[];
+  exclude: string[];
+  runDir: string;
+  proverTimeoutS: number;
+  proverMaxExamples: number;
+};
+
+export function contractProperty(p: Property): ContractProperty {
+  const { examples_run, bins_hit, counterexample, verdict_path, issue_url, ...rest } = p;
+  return rest;
+}
 
 // Returns a copy in the new state with one history entry appended (contracts/states.md).
 export function move(p: Property, state: string, note: string): Property {

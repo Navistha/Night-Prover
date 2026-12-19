@@ -1,8 +1,90 @@
-import { move, type Property } from "../state/store.js";
+import { existsSync, readFileSync } from "node:fs";
+import { contractProperty, move, type Property, type Target } from "../state/store.js";
+import { insideRepo, ROOT, runCommand, saveJson, WorkerTimeoutError, type Spawn } from "../worker.js";
 
-// FAKE: will write the pytest test, open a Tirion PR and wait for the Sonar gate.
-// VACUITY_CHECKED -> SHIPPED, or REJECTED "sonar gate failed".
-export async function shipper(p: Property): Promise<Property> {
-  await new Promise((r) => setTimeout(r, 1000));
-  return move(p, "SHIPPED", "PR (fake), quality gate passed (fake)");
+// The fields used here of the record integrations/github/ship.ts saves in .np-work/ship/<slug>.json.
+type ShipRecord = {
+  property: string;
+  status: string;
+  reason?: string;
+  pytest?: { result: "passed" | "failed" | "error"; summary: string };
+  pr?: { url: string };
+  gate?: { failedConditions: string[] };
+  issue?: { url: string };
+};
+
+const SHIP = "integrations/github/ship.ts";
+// Above the sum of ship.ts's own limits: two Tirion calls, pytest, the coverage run and the gate wait.
+const TIMEOUT_S = 75 * 60;
+
+// Same file name as slugOf() in ship.ts.
+const slug = (id: string) => id.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+
+// The property after a final outcome, or undefined when the record is not final.
+function settle(p: Property, r: ShipRecord): Property | undefined {
+  if (p.state === "BROKEN") {
+    if (r.status !== "REAL_BUG" || !r.issue) return undefined;
+    // The last note is triage's "REAL_BUG: <explanation>".
+    return move({ ...p, issue_url: r.issue.url }, "BROKEN", `${p.history.at(-1)?.note}; issue filed: ${r.issue.url}`);
+  }
+  if (r.status === "SHIPPED") return move(p, "SHIPPED", `quality gate passed, PR merged: ${r.pr?.url}`);
+  if (r.status === "REJECTED") {
+    return move(p, "REJECTED", `sonar gate failed: ${r.gate?.failedConditions.join("; ") || r.reason}; PR closed: ${r.pr?.url}`);
+  }
+  if (r.status.startsWith("rejected: ")) return move(p, "REJECTED", `${r.status.slice(10)} (${r.reason}); no PR was opened`);
+  if (r.status === "tested" && r.pytest?.result === "failed") {
+    return move(p, "REJECTED", `its pytest test failed: ${r.pytest.summary}; no PR was opened`);
+  }
+  return undefined;
+}
+
+// VACUITY_CHECKED -> SHIPPED | REJECTED, and BROKEN with a REAL_BUG verdict -> BROKEN with its issue filed.
+// ship.ts exits 0 when it reached an outcome and 1 when it did not; its record says which, so the record decides.
+// Without a final outcome the same property is returned and the reason is logged.
+export async function shipper(
+  p: Property,
+  target: Pick<Target, "yaml">,
+  log: (message: string) => void,
+  run: Spawn = runCommand,
+  workDir = ".np-work",
+): Promise<Property> {
+  const bug = p.state === "BROKEN" && p.verdict_path !== undefined && !p.issue_url;
+  if (!bug && p.state !== "VACUITY_CHECKED") return p;
+
+  const recordPath = insideRepo(`${workDir}/ship/${slug(p.id)}.json`);
+  const propertyPath = saveJson(workDir, "properties", p.id, contractProperty(p));
+  const args = [SHIP, propertyPath, target.yaml, ...(bug ? [p.verdict_path!] : [])];
+
+  let ended = "";
+  if (!existsSync(recordPath)) {
+    // ship.ts only notices this after it has paid for the test and saved a record.
+    if (!bug && !process.env.SONAR_TOKEN?.trim()) {
+      log(`${p.id}: not shipped, because SONAR_TOKEN is not set. Set it and run again.`);
+      return p;
+    }
+    try {
+      // The same as `npx tsx ship.ts ...`, but npx finds no tsx in the repo root and cannot be spawned directly on Windows.
+      ended = `exit code ${await run(process.execPath, ["--import", import.meta.resolve("tsx"), ...args], ROOT, TIMEOUT_S * 1000)}`;
+    } catch (e) {
+      if (!(e instanceof WorkerTimeoutError)) throw e;
+      ended = `timed out after ${TIMEOUT_S / 60} minutes`;
+    }
+    if (!existsSync(recordPath)) {
+      log(`${p.id}: the ship script stopped without a result (${ended}). It will be tried again on the next run.`);
+      return p;
+    }
+  }
+
+  const record: ShipRecord = JSON.parse(readFileSync(recordPath, "utf8"));
+  if (record.property !== p.id) throw new Error(`${recordPath} belongs to ${record.property}, not ${p.id}`);
+  const settled = settle(p, record);
+  if (settled) return settled;
+
+  const why = [record.status, record.reason, record.pytest && `pytest ${record.pytest.result}`, ended].filter(Boolean).join(", ");
+  const link = record.pr ? ` PR: ${record.pr.url}.` : "";
+  log(
+    `${p.id}: no final ${bug ? "issue" : "ship"} result yet (${why}).${link} It is not retried automatically; to finish it, run ` +
+      `npx --prefix orchestrator tsx ${args.map((a) => `"${a}"`).join(" ")} and then the pipeline again.`,
+  );
+  return p;
 }
