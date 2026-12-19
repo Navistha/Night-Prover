@@ -1,19 +1,24 @@
 // Ships a property.
 // Step 1: have Tirion write its pytest file, then run it.
 // Step 2: if the test passed, open a PR with it and merge or close that PR on SonarCloud's quality gate.
+// Step 3: if the property's state is BROKEN and Triage's verdict is REAL_BUG, open a GitHub issue instead of
+// steps 1 and 2. The property stays BROKEN (contracts/states.md); the issue URL goes in the ship record.
 //
-//   npx tsx integrations/github/ship.ts <property.json> targets/<target>.yaml
+//   npx tsx integrations/github/ship.ts <property.json> targets/<target>.yaml [<verdict.json>]
+//
+// Step 3 needs <verdict.json>: Triage's REAL_BUG verdict, as agents/triage/run.ts returns it.
 //
 // Run it from the repo root. It works in .np-work/worktrees/<slug> on branch
 // np/<slug>, and keeps its state in .np-work/ship/<slug>.json, so it is safe to rerun.
 //
-// Step 2 needs a logged-in gh, and SONAR_TOKEN in the environment. The token is only
+// Steps 2 and 3 need a logged-in gh, and step 2 needs SONAR_TOKEN in the environment. The token is only
 // ever sent to SonarCloud: it is never printed, and child processes do not get it.
 
 import { execFile, execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import type { Verdict } from "../../agents/triage/run.ts";
 import { clean, git, inside, isAllowed, readTarget, syncClone, type Target } from "../sonar/scout.ts";
 import { runTirion, type TirionCall, type TirionResult } from "./tirion-call.ts";
 
@@ -38,7 +43,8 @@ export interface ShipRecord {
     | "rejected: check doesn't call target"
     | "SHIPPED"
     | "REJECTED" // by the quality gate
-    | "INCONCLUSIVE"; // no gate result in time; the PR is still open
+    | "INCONCLUSIVE" // no gate result in time; the PR is still open
+    | "REAL_BUG"; // reported as an issue
   reason?: string;
   branch: string;
   worktree?: string; // absent if removed or never created
@@ -50,6 +56,7 @@ export interface ShipRecord {
   coverage?: Coverage;
   pr?: { number: number; url: string };
   gate?: Gate;
+  issue?: { number: number; url: string };
   at: string;
 }
 
@@ -131,6 +138,7 @@ interface Property {
   strategy: string;
   check: string;
   bins: { name: string; predicate: string }[];
+  state: string;
 }
 
 export function readProperty(path: string): Property {
@@ -604,13 +612,196 @@ export async function shipTest(
   return settle("REJECTED");
 }
 
-/** Both steps, continuing from the saved record. */
-export async function ship(propertyPath: string, yamlPath: string): Promise<ShipRecord> {
+// --- Step 3 ----------------------------------------------------------------
+
+const MAX_TITLE = 256; // GitHub's limit
+
+type BugVerdict = Extract<Verdict, { verdict: "REAL_BUG" }> & {
+  json: string; // the verdict as written: JSON.parse would turn 1.0 into 1
+};
+
+function readVerdict(path: string): BugVerdict {
+  const json = readFileSync(path, "utf8").replace(/^\uFEFF/, "");
+  const value = JSON.parse(json) as Verdict | null; // the file may still be wrong, so every field used is checked
+  if (value?.verdict === "WRONG_PROPERTY") {
+    throw new Error(`Triage's verdict is WRONG_PROPERTY, so no issue was opened. The property is at fault: ${value.what_was_wrong}`);
+  }
+  if (value?.verdict === "UNSURE") {
+    throw new Error(`Triage's verdict is UNSURE, so no issue was opened. Reason: ${value.reason}`);
+  }
+  if (value?.verdict !== "REAL_BUG") throw new Error(`${path} is not a Triage verdict; step 3 needs "verdict": "REAL_BUG"`);
+  const { explanation, failing_input: input } = value;
+  if (typeof explanation !== "string" || !explanation.trim()) throw new Error(`${path} has no explanation`);
+  if (!input || typeof input !== "object" || Array.isArray(input)) throw new Error(`${path} has no failing_input object`);
+  return { ...value, explanation: explanation.trim(), json };
+}
+
+/**
+ * The failing input as Python expressions by argument name. JSON only has lists and objects, so the
+ * property's strategy tells which of them have to be a Series, DataFrame, array, tuple or set again.
+ */
+function pythonInputs(python: string, clone: string, property: Property, verdict: BugVerdict): [string, string][] {
+  const code = [
+    "import json, sys",
+    "sys.path.insert(0, sys.argv[1])",
+    "given = json.loads(sys.stdin.buffer.read())",
+    "import numpy as np, pandas as pd",
+    "from hypothesis import find, settings",
+    "inputs = json.loads(given['verdict'])['failing_input']",
+    "ns = {}",
+    "exec(given['strategy'], ns)",
+    "strategies = ns['strategies']",
+    "if set(inputs) != set(strategies):",
+    "    sys.exit(f'failing_input has {sorted(inputs)}, but the property takes {sorted(strategies)}')",
+    "wrappers = [(pd.Series, 'pd.Series'), (pd.DataFrame, 'pd.DataFrame'), (np.ndarray, 'np.array'), (tuple, 'tuple'), (set, 'set')]",
+    "shown = []",
+    "for name, value in inputs.items():",
+    "    text = repr(value)",
+    "    if isinstance(value, (list, dict)):",
+    "        sample = find(strategies[name], lambda _: True, settings=settings(database=None, deadline=None))",
+    "        wrapper = next((label for kind, label in wrappers if isinstance(sample, kind)), None)",
+    "        text = f'{wrapper}({text})' if wrapper else text",
+    "    shown.append([name, text])",
+    "print()",
+    "print(json.dumps(shown))",
+  ].join("\n");
+  let output: string;
+  try {
+    output = execFileSync(python, ["-I", "-B", "-c", code, clone], {
+      cwd: clone,
+      env: pythonEnv(),
+      input: JSON.stringify({ strategy: property.strategy, verdict: verdict.json }),
+      encoding: "utf8",
+      timeout: 120_000,
+      stdio: ["pipe", "pipe", "inherit"],
+    });
+  } catch {
+    throw new Error("The failing input could not be turned into Python; no issue was opened");
+  }
+  return JSON.parse(output.trim().split(/\r?\n/).pop() ?? "") as [string, string][];
+}
+
+/** A Python code block whose fence is longer than any run of backticks in the code. */
+function pythonBlock(code: string): string {
+  const longest = Math.max(2, ...(code.match(/`+/g) ?? []).map((run) => run.length));
+  const fence = "`".repeat(longest + 1);
+  return `${fence}python\n${code.trim()}\n${fence}`;
+}
+
+function issueBody(property: Property, verdict: BugVerdict, inputs: [string, string][]): string {
+  const used = (prefix: string) => inputs.some(([, text]) => text.startsWith(prefix));
+  const snippet = [
+    "# Run from the root of this repository.",
+    ...(used("np.") ? ["import numpy as np"] : []),
+    ...(used("pd.") ? ["import pandas as pd"] : []),
+    property.check.trim(),
+    "",
+    "",
+    "check(",
+    ...inputs.map(([name, text]) => `    ${name}=${text},`),
+    ")",
+  ].join("\n");
+  return [
+    `**Target function:** \`${property.target}\``,
+    `**Property id:** \`${property.id}\``,
+    "",
+    "## Failing input",
+    "",
+    pythonBlock(inputs.map(([name, text]) => `${name} = ${text}`).join("\n")),
+    "",
+    "## Explanation",
+    "",
+    verdict.explanation,
+    "",
+    "## Reproduce",
+    "",
+    pythonBlock(snippet),
+  ].join("\n");
+}
+
+/** The id is in the title so that a later run can find the issue by it. */
+function issueTitle(property: Property): string {
+  const suffix = ` [${property.id}]`;
+  const title = `Bug: ${property.claim.replace(/\s+/g, " ").trim()}`;
+  const room = MAX_TITLE - suffix.length;
+  return `${title.length > room ? `${title.slice(0, room - 3)}...` : title}${suffix}`;
+}
+
+/** Whether the title has this id, and not just a longer id that contains it. */
+function titleHasId(title: string, id: string): boolean {
+  for (let at = title.indexOf(id); at >= 0; at = title.indexOf(id, at + 1)) {
+    if (!/[\w.]/.test(title[at - 1] ?? "") && !/[\w-]/.test(title[at + id.length] ?? "")) return true;
+  }
+  return false;
+}
+
+/** An issue for the property, open or closed. */
+function findIssue(gh: GhCall, repo: string, id: string): ShipRecord["issue"] {
+  const args = ["issue", "list", "--repo", repo, "--state", "all", "--limit", "100", "--search", `"${id}" in:title`];
+  const found = JSON.parse(gh([...args, "--json", "number,title,url"])) as { number: number; title: string; url: string }[];
+  const issue = found.find(({ title }) => titleHasId(title, id));
+  return issue && { number: issue.number, url: issue.url };
+}
+
+/** Reports a BROKEN property with a REAL_BUG verdict as an issue, unless it already has one. Changes no file of the target repo. */
+export async function reportBug(
+  property: Property,
+  target: Target,
+  verdictPath: string,
+  saved?: ShipRecord,
+  { gh = runGh }: { gh?: GhCall } = {},
+): Promise<ShipRecord> {
+  const slug = slugOf(property);
+  const verdict = readVerdict(verdictPath); // first, so a wrong verdict stops before any gh call
+  if (saved?.issue) {
+    console.error(`Already reported as ${clean(saved.issue.url)}; skipping`);
+    return saved;
+  }
+  const [file, fn] = property.target.split("::");
+  if (!isAllowed(file, target, fn)) throw new Error(`${property.target} is not allowed by the target yaml`);
+  const repo = ownerRepo(target.repo);
+
+  let issue = findIssue(gh, repo, property.id);
+  if (issue) {
+    console.error(`An issue for ${property.id} already exists; skipping`);
+  } else {
+    const python = ensureVenv();
+    const inputs = pythonInputs(python, resolve(syncClone(target.repo)), property, verdict);
+    // From a file, since a long input would not fit on a Windows command line.
+    const bodyPath = inside(WORK_DIR, join(WORK_DIR, "ship", `${slug}.issue.md`));
+    mkdirSync(join(WORK_DIR, "ship"), { recursive: true });
+    writeFileSync(bodyPath, issueBody(property, verdict, inputs));
+    try {
+      const args = ["issue", "create", "--repo", repo, "--title", issueTitle(property), "--body-file", bodyPath];
+      const url = gh(args).trim().split(/\r?\n/).pop() ?? "";
+      const number = Number(/\/issues\/(\d+)$/.exec(url)?.[1]);
+      if (!number) throw new Error("gh issue create did not print an issue URL; rerun to pick up the issue if it was opened");
+      issue = { number, url };
+    } finally {
+      rmSync(bodyPath, { force: true });
+    }
+  }
+  return saveRecord(slug, {
+    ...(saved ?? { property: property.id, branch: `np/${slug}`, changedFiles: [], sessionIds: [] }),
+    status: "REAL_BUG",
+    reason: undefined,
+    issue,
+    at: new Date().toISOString(),
+  });
+}
+
+/** All steps, continuing from the saved record. */
+export async function ship(propertyPath: string, yamlPath: string, verdictPath?: string): Promise<ShipRecord> {
   const property = readProperty(propertyPath);
   const target = readTarget(yamlPath);
   const slug = slugOf(property);
   const saved = loadRecord(slug);
   if (saved && saved.property !== property.id) throw new Error(`${recordPath(slug)} belongs to ${saved.property}`);
+  if (property.state === "BROKEN") {
+    if (!verdictPath) throw new Error(`${property.id} is BROKEN: pass Triage's verdict file as the third argument`);
+    return reportBug(property, target, verdictPath, saved);
+  }
+  if (verdictPath) throw new Error(`A verdict file is only for a BROKEN property; ${property.id} is ${property.state}`);
   if (saved?.status === "SHIPPED" || saved?.status === "REJECTED") {
     console.error(`Already ${saved.status}; skipping`);
     return removeWorktree(slug, saved);
@@ -631,20 +822,21 @@ function printSummary(record: ShipRecord): void {
   line("Worktree", record.worktree ?? (record.status === "rejected: touched source" ? "discarded" : "none"));
   if (record.pr) line("PR", record.pr.url);
   if (record.gate) line("Quality gate", record.gate.status);
+  if (record.issue) line("Issue", record.issue.url);
   if (record.pytest && record.pytest.result !== "passed") {
     console.log(`\n${record.pytest.output.split(/\r?\n/).map(clean).join("\n")}`);
   }
 }
 
 async function main(): Promise<void> {
-  const [propertyPath, yamlPath] = process.argv.slice(2);
+  const [propertyPath, yamlPath, verdictPath] = process.argv.slice(2);
   if (!propertyPath || !yamlPath) {
-    throw new Error("Usage: npx tsx integrations/github/ship.ts <property.json> <target.yaml>");
+    throw new Error("Usage: npx tsx integrations/github/ship.ts <property.json> <target.yaml> [<verdict.json>]");
   }
-  const record = await ship(propertyPath, yamlPath);
+  const record = await ship(propertyPath, yamlPath, verdictPath);
   printSummary(record);
   // A failing property or gate is a finding, not a failure of this script.
-  const finished = ["tested", "SHIPPED", "REJECTED"].includes(record.status);
+  const finished = ["tested", "SHIPPED", "REJECTED", "REAL_BUG"].includes(record.status);
   if (!finished || record.pytest?.result === "error") process.exitCode = 1;
 }
 
