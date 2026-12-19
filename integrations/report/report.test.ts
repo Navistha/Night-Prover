@@ -265,16 +265,29 @@ test("without a verdict file or ship records, the property's own notes are used"
   assert.ok(md.includes("Smallest failing input: not recorded")); // the second bug has no counterexample saved
 });
 
-test("latest events: from the most recent run without run_end, or else the most recent run", () => {
-  const other = { ...runStart(40, 0), target: "other" };
-  const otherEnd = runEnd(45, 1);
-  const crash = event(15, "Pipeline", "crash", "", { error: "boom" });
-  const first = [runStart(0, 0), runEnd(5, 1)];
-  const second = [runStart(20, 0), runEnd(30, 1)];
-  assert.deepEqual(latestEvents([...first, ...second, other, otherEnd], TARGET.name), second);
-  const killed = [runStart(10, 0), crash];
-  assert.deepEqual(latestEvents([...first, ...killed, ...second, other, otherEnd], TARGET.name), [...killed, ...second]);
-  assert.deepEqual(latestEvents([other, otherEnd], TARGET.name), []);
+const DAY = 24 * 60; // minutes
+const cleanRun = (minute: number) => [runStart(minute, 0), runEnd(minute + 5, 1)];
+const crashedRun = (minute: number) => [runStart(minute, 0), event(minute + 5, "Pipeline", "crash", "", { error: "boom" })];
+
+test("latest events: two crashes in one night are both included, the night before is not", () => {
+  const before = cleanRun(-DAY);
+  const crashes = [...crashedRun(0), ...crashedRun(10)];
+  const resumed = cleanRun(20);
+  assert.deepEqual(latestEvents([...before, ...crashes, ...resumed], TARGET.name), [...crashes, ...resumed]);
+  assert.deepEqual(latestEvents([...before, ...crashes], TARGET.name), crashes); // not resumed yet
+});
+
+test("latest events: an old crash is left out once a clean run has followed it", () => {
+  const old = [...crashedRun(-2 * DAY), ...cleanRun(-2 * DAY + 10)];
+  assert.deepEqual(latestEvents(old, TARGET.name), old); // the same night: the clean run resumed the crashed one
+  assert.deepEqual(latestEvents([...old, ...cleanRun(0)], TARGET.name), cleanRun(0));
+  assert.deepEqual(latestEvents([...old, ...crashedRun(0)], TARGET.name), crashedRun(0));
+});
+
+test("latest events: runs on other targets do not count", () => {
+  const other = [{ ...runStart(10, 0), target: "other" }, runEnd(15, 1)];
+  assert.deepEqual(latestEvents([...crashedRun(0), ...other, ...cleanRun(20)], TARGET.name), [...crashedRun(0), ...cleanRun(20)]);
+  assert.deepEqual(latestEvents(other, TARGET.name), []);
 });
 
 test("writeReport: reads a run across midnight from the files and leaves the state as it was", async (t) => {

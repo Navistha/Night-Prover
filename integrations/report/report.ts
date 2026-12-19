@@ -1,4 +1,4 @@
-// Builds the morning report and writes it to reports/<date the run started>-<name>.md.
+// Builds the morning report and writes it to reports/<date the night's first run started>-<name>.md.
 //
 //   npx tsx integrations/report/report.ts targets/<name>.yaml
 //
@@ -237,13 +237,13 @@ function runsOf(events: RunEvent[], target: string): Run[] {
 }
 
 /**
- * The target's events since its most recent run that never ended, or else since its most recent run.
- * Only run_end ends a run: one that crashed or was stopped is finished by the runs after it.
+ * The events of the target's latest night: its most recent run, and the crashed or stopped runs just before it.
+ * It starts at the first run after the last run_end that came before the most recent run_start.
  */
 export function latestEvents(events: RunEvent[], target: string): RunEvent[] {
   const runs = runsOf(events, target).filter(([first]) => first.event === "run_start");
-  const unfinished = runs.findLastIndex((run) => !run.some(({ event }) => event === "run_end"));
-  return runs.slice(unfinished >= 0 ? unfinished : -1).flat();
+  const lastEnded = runs.slice(0, -1).findLastIndex((run) => run.some(({ event }) => event === "run_end"));
+  return runs.slice(lastEnded + 1).flat();
 }
 
 function readNight(events: RunEvent[], target: string): Night {
@@ -636,7 +636,7 @@ function readVerdicts(root: string, props: Property[]): ReportInput["verdicts"] 
   return found;
 }
 
-/** Writes the report of the target's latest run and returns its path. Paths are relative to `root`, the repo root. */
+/** Writes the report of the target's latest night and returns its path. Paths are relative to `root`, the repo root. */
 export async function writeReport(yamlPath: string, root = "."): Promise<string> {
   const { repo } = parseTargetYaml(readFileSync(inside(join(root, "targets"), resolve(root, yamlPath)), "utf8"));
   const name = basename(yamlPath).replace(/\.ya?ml$/, "");
