@@ -11,6 +11,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve, sep } from "node:path";
+import type { SpecInput } from "../../agents/spec_writer/run.js";
 
 const SONAR_API = "https://sonarcloud.io/api";
 const WORK_DIR = ".np-work";
@@ -182,7 +183,8 @@ export function git(args: string[], cwd?: string): string {
   });
 }
 
-export function syncClone(repo: string): string {
+/** Where the clone of a repo belongs, whether or not it exists yet. */
+function clonePath(repo: string): string {
   if (!/^(https:\/\/|ssh:\/\/|git@)/.test(repo)) {
     throw new Error("repo must be an https or ssh git URL");
   }
@@ -193,6 +195,11 @@ export function syncClone(repo: string): string {
 
   const dir = join(WORK_DIR, name);
   inside(WORK_DIR, dir);
+  return dir;
+}
+
+export function syncClone(repo: string): string {
+  const dir = clonePath(repo);
   if (!existsSync(dir)) {
     mkdirSync(WORK_DIR, { recursive: true });
     console.error(`Cloning into ${dir}`);
@@ -400,6 +407,74 @@ export function findFunctions(source: string): PythonFunction[] {
   return found;
 }
 
+// --- Spec Writer input -----------------------------------------------------
+
+const ESCAPES: Record<string, string> = { "\n": "", "\\": "\\", "'": "'", '"': '"', n: "\n", t: "\t" };
+
+/** Removes the indentation that a docstring's later lines share, and the blank lines around it, like Python does. */
+function cleanDocstring(text: string): string {
+  const [first, ...rest] = text.split("\n");
+  const indents = rest.filter((line) => line.trim() !== "").map((line) => line.length - line.trimStart().length);
+  const indent = indents.length > 0 ? Math.min(...indents) : 0;
+  const lines = [first.trimStart(), ...rest.map((line) => line.slice(indent))];
+  while (lines.length > 0 && lines[0].trim() === "") lines.shift();
+  while (lines.length > 0 && lines[lines.length - 1].trim() === "") lines.pop();
+  return lines.join("\n");
+}
+
+/** The function's docstring, or "" if its body does not start with one. */
+function readDocstring(lines: string[], blanked: SourceLine[], fn: PythonFunction): string {
+  let first = fn.defLine; // as an index, this is the line after the def
+  while (first < fn.end && (blanked[first].continued || blanked[first].code.trim() === "")) first += 1;
+  const text = lines.slice(first, fn.end).join("\n").trimStart();
+  const open = /^([rRuU]?)("""|'''|"|')/.exec(text);
+  if (!open) return "";
+  const [opening, prefix, quote] = open;
+  const raw = prefix.toLowerCase() === "r";
+  let value = "";
+  let at = opening.length;
+  while (at < text.length && !text.startsWith(quote, at)) {
+    const width = text[at] === "\\" ? 2 : 1;
+    const piece = text.slice(at, at + width);
+    value += width === 2 && !raw ? (ESCAPES[piece[1]] ?? piece) : piece;
+    at += width;
+  }
+  // A string that goes on, as in "a".join(...), is an expression and not a docstring.
+  return /^[ \t]*(?:[;#\n]|$)/.test(text.slice(at + quote.length)) ? cleanDocstring(value) : "";
+}
+
+/** The module's top-level import statements, without comments. One over several lines stays one entry. */
+function readImports(blanked: SourceLine[]): string[] {
+  const imports: string[] = [];
+  let open = false;
+  for (const { code, continued } of blanked) {
+    if (!continued) {
+      open = /^(?:import|from)\s/.test(code);
+      if (open) imports.push(code.trimEnd());
+    } else if (open && code.trim() !== "") {
+      imports[imports.length - 1] += `\n${code.trimEnd()}`;
+    }
+  }
+  return imports;
+}
+
+/** What the Spec Writer needs to know about function `name` in the Python file `path`. */
+export function specInput(path: string, source: string, name: string): SpecInput {
+  const text = source.replace(/^\uFEFF/, "");
+  const functions = findFunctions(text);
+  const fn = functions.filter((candidate) => candidate.name === name).pop(); // if defined twice, Python keeps the last
+  if (!fn) throw new Error(`${path} has no function ${name}`);
+  const lines = text.split(/\r?\n/);
+  const blanked = blankStringsAndComments(text);
+  return {
+    target: `${path}::${name}`,
+    source: lines.slice(fn.start - 1, fn.end).join("\n"),
+    docstring: readDocstring(lines, blanked, fn),
+    imports: readImports(blanked),
+    nearby: [...new Set(functions.map((other) => other.name))].filter((other) => other !== name),
+  };
+}
+
 // --- Scoring ---------------------------------------------------------------
 
 function points(part: { points: number; half: number }, value: number): number {
@@ -546,6 +621,16 @@ export async function scout(yamlPath: string): Promise<RankedFunction[]> {
     );
   }
   return [...ranked.values()].sort((a, b) => b.score - a.score || (a.target < b.target ? -1 : 1));
+}
+
+/** Runs scout() and returns its functions, in the same order, as input for the Spec Writer. */
+export async function toSpecInputs(yamlPath: string): Promise<SpecInput[]> {
+  const ranked = await scout(yamlPath);
+  const cloneDir = clonePath(readTarget(yamlPath).repo); // scout() has just updated it
+  return ranked.map(({ target }) => {
+    const [path, name] = target.split("::");
+    return specInput(path, readFileSync(inside(cloneDir, join(cloneDir, path)), "utf8"), name);
+  });
 }
 
 function printTable(rows: RankedFunction[]): void {
