@@ -4,6 +4,7 @@ The original clone is only used through `git worktree`; its own files are never 
 Stubs are real files on disk (not sys.modules entries), so processes spawned by a
 property's check code find them too.
 """
+import json
 import os
 import re
 import subprocess
@@ -99,10 +100,23 @@ def worktree(repo: Path, work: Path, job_id: str) -> Path:
     if not (wt / ".git").exists():
         git("worktree", "prune", cwd=repo)
         git("worktree", "add", "--quiet", "--detach", str(wt), "HEAD", cwd=repo)
-    elif git("status", "--porcelain", cwd=wt).strip():
-        git("reset", "--quiet", "--hard", cwd=wt)
-        git("clean", "--quiet", "-fdx", cwd=wt)
+    elif git("status", "--porcelain", "--ignored", cwd=wt).strip():
+        clean(wt)
     return wt
+
+
+def clean(wt: Path) -> None:
+    """Undo every change in a worktree: edited tracked files and new files, ignored ones included."""
+    git("reset", "--quiet", "--hard", cwd=wt)
+    git("clean", "--quiet", "-fdx", cwd=wt)
+
+
+def write_json(path: Path, data: dict) -> None:
+    """Write JSON atomically, so a crash never leaves a half-written result."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data, indent=2, allow_nan=False), encoding="utf-8")
+    os.replace(tmp, path)
 
 
 def write_stubs(work: Path, names: list[str]) -> Path:

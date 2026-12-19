@@ -13,7 +13,7 @@ import time
 import traceback
 from pathlib import Path
 
-from hypothesis import HealthCheck, event, given, settings
+from hypothesis import HealthCheck, event, given, settings, target
 from hypothesis.database import DirectoryBasedExampleDatabase
 from hypothesis.errors import HypothesisException
 
@@ -50,13 +50,23 @@ def load(prop: dict, target: str, work: Path) -> dict:
     return ns
 
 
-def attack(job: dict, ns: dict, result: dict) -> None:
-    """Run the Hypothesis search and fill status, counterexample and bins_hit in `result`."""
+def examples_for_round(round_: int, budget_max: int) -> int:
+    """Round N tries 1,000 x 2^N inputs, never more than the job's budget."""
+    return min(1000 * 2**round_, budget_max)
+
+
+def attack(job: dict, ns: dict, result: dict, unhit: frozenset = frozenset()) -> None:
+    """Run the Hypothesis search and fill status, counterexample and bins_hit in `result`.
+
+    `unhit` names bins no earlier round has hit; inputs landing in them score higher with
+    hypothesis.target(), so the search steers toward them (--bins-first).
+    """
     prop, budget = job["property"], job["budget"]
     last: dict = {}
 
     def attempt(**inputs):
         result["examples_run"] += 1
+        score = 0
         for b in prop["bins"]:
             try:
                 hit = eval(b["predicate"], {**ns, **inputs})
@@ -65,12 +75,15 @@ def attack(job: dict, ns: dict, result: dict) -> None:
             if hit:
                 result["bins_hit"][b["name"]] += 1
                 event(b["name"])
+                score += b["name"] in unhit
+        if unhit:
+            target(float(score), label="unhit bins")
         last["input"], last["repr"] = to_json(inputs), repr(inputs)
         ns["check"](**inputs)
 
     db = DirectoryBasedExampleDatabase(str(Path(job["work_dir"]) / "hypothesis-db" / safe_name(prop["id"])))
     test = settings(
-        max_examples=budget["max_examples"],
+        max_examples=examples_for_round(job["round"], budget["max_examples"]),
         deadline=None,  # some checks have their own timeouts
         database=db,
         report_multiple_bugs=False,
@@ -106,7 +119,7 @@ def attack(job: dict, ns: dict, result: dict) -> None:
             child.terminate()
 
 
-def run_job(job: dict) -> dict:
+def run_job(job: dict, unhit: frozenset = frozenset()) -> dict:
     """Run one job and return its result; setup problems give status ERROR."""
     result = {
         "job_id": job["job_id"],
@@ -119,7 +132,7 @@ def run_job(job: dict) -> dict:
     }
     start = time.monotonic()
     try:
-        attack(job, load(job["property"], job["target"], Path(job["work_dir"])), result)
+        attack(job, load(job["property"], job["target"], Path(job["work_dir"])), result, unhit)
     except Exception:
         result["status"] = "ERROR"
         result["error"] = traceback.format_exc(limit=5)
