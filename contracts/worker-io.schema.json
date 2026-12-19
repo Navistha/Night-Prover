@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "worker-io.schema.json",
   "title": "Worker job and result",
-  "description": "python -m workers.<name> --job job.json --out result.json. The job file is a `job`, the out file a `result`. The worker always exits 0 once it has written a result (problems go in status ERROR). Running the same job_id again returns the saved result from <work_dir>/results/<job_id>.json instead of redoing the work; ERROR results are not saved, so they are retried.",
+  "description": "python -m workers.<name> --job job.json --out result.json. The job file is a `job`; the out file is a `result` (workers.prover) or a `vacuity_result` (workers.vacuity, run on a HELD property). The worker always exits 0 once it has written a result (problems go in status ERROR). Running the same job_id again returns the saved result from <work_dir>/results/<job_id>.json instead of redoing the work; ERROR results are not saved, so they are retried.",
   "$defs": {
     "job": {
       "type": "object",
@@ -17,7 +17,7 @@
           "additionalProperties": false,
           "required": ["max_examples", "timeout_s"],
           "properties": {
-            "max_examples": { "type": "integer", "minimum": 1 },
+            "max_examples": { "description": "Upper limit. The prover tries min(1000 x 2^round, max_examples) inputs; the vacuity check runs the property with max_examples inputs per mutant.", "type": "integer", "minimum": 1 },
             "timeout_s": { "description": "Wall-clock limit; when it runs out the status is INCONCLUSIVE.", "type": "number", "exclusiveMinimum": 0 }
           }
         },
@@ -52,6 +52,20 @@
         "bins_hit": { "description": "Bin name -> number of inputs where its predicate was true; every bin of the property is listed, 0 means a coverage hole.", "type": "object", "additionalProperties": { "type": "integer", "minimum": 0 } },
         "duration_s": { "type": "number", "minimum": 0 },
         "error": { "description": "Why the status is ERROR or INCONCLUSIVE, otherwise null.", "type": ["string", "null"] }
+      }
+    },
+    "vacuity_result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["job_id", "status", "mutants_killed", "mutants_total", "reruns_failed", "duration_s", "error"],
+      "properties": {
+        "job_id": { "type": "string" },
+        "status": { "description": "REJECTED when no mutant was killed (vacuous) or a rerun failed (flaky).", "enum": ["VACUITY_CHECKED", "REJECTED", "ERROR"] },
+        "mutants_killed": { "description": "Mutants of the target function the property noticed (killed or timed out).", "type": "integer", "minimum": 0 },
+        "mutants_total": { "type": "integer", "minimum": 0 },
+        "reruns_failed": { "description": "Failures in 5 reruns on the unmutated code.", "type": "integer", "minimum": 0 },
+        "duration_s": { "type": "number", "minimum": 0 },
+        "error": { "description": "Reason for REJECTED ('vacuous: ...' or 'flaky: ...') or ERROR, otherwise null.", "type": ["string", "null"] }
       }
     }
   },
