@@ -3,14 +3,15 @@
 // State is saved after every property change; a rerun skips work already done (contracts/states.md).
 // Every event is logged to runs/<date>/run.log and runs/<date>/events.jsonl (log/log.ts).
 import { mkdirSync, readFileSync, realpathSync } from "node:fs";
-import { basename, join, sep } from "node:path";
+import { basename, dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse } from "yaml";
 import { move, openState, type Property, type Target } from "./state/store.js";
-import { openLog, stamp, WORDS } from "./log/log.js";
+import { openLog } from "./log/log.js";
+import { resumeInfo } from "./log/resume.js";
 import { scout } from "./stages/scout.js";
 import { specWriter } from "./stages/spec_writer.js";
-import { prover } from "./stages/prover.js";
+import { maxExamples, prover } from "./stages/prover.js";
 import { triage, triaged } from "./stages/triage.js";
 import { vacuity } from "./stages/vacuity.js";
 import { shipper } from "./stages/shipper.js";
@@ -27,7 +28,17 @@ const name = basename(yamlPath).replace(/\.ya?ml$/, "");
 const runsRoot = fileURLToPath(new URL("../../runs/", import.meta.url));
 const runDir = join(runsRoot, name);
 mkdirSync(runDir, { recursive: true });
-const target: Target = { name, repo: cfg.repo, include: cfg.include ?? [], exclude: cfg.exclude ?? [], runDir };
+const target: Target = {
+  name,
+  yaml: relative(dirname(targetsDir), yamlPath).replaceAll("\\", "/"),
+  repo: cfg.repo,
+  include: cfg.include ?? [],
+  exclude: cfg.exclude ?? [],
+  runDir,
+  // Optional keys in the target yaml.
+  proverTimeoutS: cfg.prover_timeout_s ?? 300,
+  proverMaxExamples: cfg.prover_max_examples ?? 16000,
+};
 
 const logger = openLog(runsRoot);
 const started = Date.now();
@@ -45,21 +56,8 @@ try {
 
   // The last run never logged "finished": it was killed or crashed. Say where it stopped.
   if (st.lastRun?.status === "running") {
-    const props = all();
-    const lastAt = (p: Property) => p.history.at(-1)?.at ?? "";
-    const last = props.reduce<Property | undefined>((a, p) => (!a || lastAt(p) > lastAt(a) ? p : a), undefined);
-    // Stages work breadth-first, so progress is "how many properties already got past the step that was running".
-    const STEP: Record<string, [number, string]> = {
-      PROPOSED: [0, "SpecWriter"], ATTACKING: [1, "Prover"], HELD: [2, "Prover"], BROKEN: [2, "Prover"], INCONCLUSIVE: [2, "Prover"],
-      VACUITY_CHECKED: [3, "Vacuity"], SHIPPED: [4, "Shipper"], REJECTED: [4, "Shipper"],
-    };
-    const rank = (p: Property) => STEP[p.state]?.[0] ?? 0;
-    const done = last ? props.filter((p) => rank(p) >= rank(last)).length : 0;
-    const at = Math.min(done + 1, props.length);
-    const message = last
-      ? `Resumed after crash during the ${STEP[last.state]?.[1] ?? last.state} step, at property ${at} of ${props.length}: ${done} of ${props.length} had already finished that step (last saved: ${last.id} ${WORDS[last.state] ?? last.state} at ${stamp(new Date(lastAt(last)))}). Finished work is kept and will not be redone.`
-      : "Resumed after crash before any property was written.";
-    logger.event("Pipeline", "resume", message, { step: STEP[last?.state ?? ""]?.[1], at_property: at, total: props.length, last_property: last?.id, last_state: last?.state });
+    const { message, data } = resumeInfo(all());
+    logger.event("Pipeline", "resume", message, data);
   }
   await st.saveRun("running");
 
@@ -88,25 +86,37 @@ try {
   // prover rounds, with triage sending rewrites back to PROPOSED.
   while (st.pick("PROPOSED", "ATTACKING").length || st.pick("BROKEN").some((p) => !triaged(p))) {
     for (const p of st.pick("PROPOSED", "ATTACKING")) {
-      const attacking = p.state === "ATTACKING" ? p : move(p, "ATTACKING", "Hypothesis and CrossHair are trying to break it");
-      if (attacking !== p) await save(attacking, "Prover");
-      await save(await prover(attacking), "Prover");
+      let attacking = p;
+      if (p.state === "PROPOSED") {
+        // A rewritten property gets a new round, so its job_id never matches the old version's saved result.
+        const round = p.history.some((h) => h.state === "ATTACKING") ? p.round + 1 : p.round;
+        const budget = maxExamples(round, target.proverMaxExamples).toLocaleString("en-US");
+        attacking = move({ ...p, round }, "ATTACKING", `Hypothesis is trying to break it with up to ${budget} inputs`);
+        await save(attacking, "Prover");
+      }
+      await save(await prover(attacking, target, (m) => logger.event("Prover", "retry", m, { property: p.id })), "Prover");
     }
     for (const p of st.pick("BROKEN").filter((p) => !triaged(p))) await save(await triage(p), "Triage");
   }
 
   for (const p of st.pick("HELD", "INCONCLUSIVE")) await save(await vacuity(p), "Vacuity");
-  for (const p of st.pick("VACUITY_CHECKED")) await save(await shipper(p), "Shipper");
+  // Real bugs become GitHub issues, vetted properties become PRs. Properties without a final outcome stay as they are.
+  const toShip = () => [...st.pick("BROKEN").filter((p) => p.verdict_path && !p.issue_url), ...st.pick("VACUITY_CHECKED")];
+  for (const p of toShip()) {
+    const shipped = await shipper(p, target, (m) => logger.event("Shipper", "not_settled", m, { property: p.id }));
+    if (shipped !== p) await save(shipped, "Shipper");
+  }
   await reporter(all(), target);
   logger.event("Reporter", "report_written", `Report written to runs/${name}/report.md`);
 
   const count = (f: (p: Property) => boolean) => all().filter(f).length;
   const shipped = count((p) => p.state === "SHIPPED");
   const rejected = count((p) => p.state === "REJECTED");
-  const bugs = count((p) => p.state === "BROKEN" && triaged(p));
+  const bugs = count((p) => p.state === "BROKEN" && p.verdict_path !== undefined);
+  const waiting = toShip().length;
   const secs = Math.round((Date.now() - started) / 1000);
-  logger.event("Pipeline", "run_end", `Run finished in ${secs}s: ${all().length} properties, ${shipped} shipped, ${rejected} rejected, ${bugs} real bugs found.`, {
-    total: all().length, shipped, rejected, real_bugs: bugs, seconds: secs,
+  logger.event("Pipeline", "run_end", `Run finished in ${secs}s: ${all().length} properties, ${shipped} shipped, ${rejected} rejected, ${bugs} real bugs found${waiting ? `, ${waiting} still waiting to be shipped or filed` : ""}.`, {
+    total: all().length, shipped, rejected, real_bugs: bugs, waiting, seconds: secs,
   });
   await st.saveRun("finished");
 } catch (e) {
