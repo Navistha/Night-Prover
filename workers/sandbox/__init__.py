@@ -4,12 +4,16 @@ The original clone is only used through `git worktree`; its own files are never 
 Stubs are real files on disk (not sys.modules entries), so processes spawned by a
 property's check code find them too.
 """
+import os
 import re
 import subprocess
 import sys
 from pathlib import Path
 
 import yaml
+
+REPO = os.path.realpath(Path(__file__).resolve().parents[2])
+TARGETS = os.path.join(REPO, "targets")
 
 # Heavy or networked packages replaced by fakes unless the target yaml lists its own under `stubs:`.
 DEFAULT_STUBS = ["chromadb", "sentence_transformers", "pypdf", "anthropic", "yfinance", "tqdm", "dotenv"]
@@ -64,12 +68,20 @@ sys.meta_path.insert(0, _Submodules())
 '''
 
 
+def inside(path: str | Path, folder: str = REPO) -> str:
+    """Real path of `path`, refused unless it lies inside `folder` (no ../ or absolute paths elsewhere)."""
+    real = os.path.realpath(path)
+    if not real.startswith(folder + os.sep):
+        raise ValueError(f"{path!r} must be inside {folder}")
+    return real
+
+
 def git(*args: str, cwd: Path | None = None) -> str:
     return subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True, text=True).stdout
 
 
 def load_target(target_yaml: str | Path) -> dict:
-    return yaml.safe_load(Path(target_yaml).read_text(encoding="utf-8"))
+    return yaml.safe_load(Path(inside(target_yaml, TARGETS)).read_text(encoding="utf-8"))
 
 
 def clone(repo_url: str, work: Path) -> Path:
@@ -107,7 +119,7 @@ def write_stubs(work: Path, names: list[str]) -> Path:
 def prepare(target_yaml: str | Path, work: str | Path, job_id: str) -> tuple[Path, Path]:
     """Clone (once), make a clean worktree for job_id and write stubs. Returns (worktree, stubs)."""
     target = load_target(target_yaml)
-    work = Path(work).resolve()
+    work = Path(inside(work))
     wt = worktree(clone(target["repo"], work), work, job_id)
     stubs = write_stubs(work, target.get("stubs", DEFAULT_STUBS))
     return wt, stubs

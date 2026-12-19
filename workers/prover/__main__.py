@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 
 from workers.prover import run_job, safe_name
+from workers.sandbox import TARGETS, inside
 
 
 def write_json(path: Path, data: dict) -> None:
@@ -23,11 +24,12 @@ def main() -> None:
     ap.add_argument("--out", required=True)
     args = ap.parse_args()
 
-    out = Path(args.out).resolve()
-    job = json.loads(Path(args.job).read_text(encoding="utf-8"))
-    # The worker changes into the worktree, so fix relative paths first.
-    job["work_dir"] = str(Path(job["work_dir"]).resolve())
-    job["target"] = str(Path(job["target"]).resolve())
+    # Every path must stay inside this repo (the target yaml inside targets/). The worker changes
+    # into the worktree later, so relative paths are made absolute here.
+    out = Path(inside(args.out))
+    job = json.loads(Path(inside(args.job)).read_text(encoding="utf-8"))
+    job["work_dir"] = inside(job["work_dir"])
+    job["target"] = inside(job["target"], TARGETS)
     saved = Path(job["work_dir"]) / "results" / f"{safe_name(job['job_id'])}.json"
 
     if saved.exists():
