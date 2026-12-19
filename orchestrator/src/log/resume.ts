@@ -9,7 +9,7 @@ export function resumeInfo(props: Property[], provenAlready: (p: Property) => bo
   if (props.length === 0) return { message: "Resumed after crash before any property was written.", data: { total: 0 } };
 
   const lastAt = (p: Property) => p.history.at(-1)?.at ?? "";
-  const last = props.reduce((a, p) => (lastAt(p) > lastAt(a) ? p : a));
+  const last = props.reduce((a, p) => (lastAt(p) > lastAt(a) ? p : a), props[0]);
   const saved = `(last saved: ${last.id} ${WORDS[last.state] ?? last.state} at ${stamp(new Date(lastAt(last)))}). Finished work is kept and will not be redone.`;
   const total = props.length;
   const data = { total, last_property: last.id, last_state: last.state };
