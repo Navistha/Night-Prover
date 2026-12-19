@@ -58,12 +58,21 @@ def run(cmd: list[str], wt: Path, timeout_s: float) -> subprocess.CompletedProce
     return subprocess.run(cmd, cwd=wt, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout_s)
 
 
-def decorated(source: Path, function: str) -> bool:
-    """True when the top-level function has a decorator; mutmut never mutates those."""
-    for node in ast.parse(source.read_text(encoding="utf-8")).body:
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == function:
-            return bool(node.decorator_list)
-    return False
+def locate(wt: Path, target: str) -> tuple[str, str, bool]:
+    """Find `path/file.py::function` in the worktree; return (file path, function name, decorated).
+
+    The returned names are read from the repo's own files (the job's text is only compared with
+    them), so nothing from the job file reaches a command line.
+    """
+    path, _, function = target.partition("::")
+    for file in wt.rglob("*.py"):
+        rel = file.relative_to(wt).as_posix()
+        if rel != path:
+            continue
+        for node in ast.parse(file.read_text(encoding="utf-8")).body:
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == function:
+                return rel, node.name, bool(node.decorator_list)
+    raise RuntimeError(f"{target} not found in the target repo")
 
 
 def count_mutants(wt: Path, path: str, function: str, deadline: float) -> tuple[int, int]:
@@ -96,11 +105,11 @@ def run_job(job: dict) -> dict:
     }
     start = time.monotonic()
     deadline = start + budget["timeout_s"]
-    path, function = prop["target"].split("::")
     # Own worktree, so a prover job on the same property never sees the planted bugs.
     wt, stubs = prepare(job["target"], job["work_dir"], prop["id"] + "@vacuity")
     try:
-        if decorated(wt / path, function):
+        path, function, is_decorated = locate(wt, prop["target"])
+        if is_decorated:
             raise RuntimeError(f"{prop['target']} is decorated; mutmut does not mutate decorated functions, so vacuity cannot be checked")
         test = wt / TEST_FILE
         test.parent.mkdir(exist_ok=True)
