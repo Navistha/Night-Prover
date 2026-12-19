@@ -1,12 +1,7 @@
+import { toSpecInputs } from "../../../integrations/sonar/scout.js";
 import type { SpecInput, Target } from "../state/store.js";
 
-// FAKE: will read the target checkout (target.include / exclude). Returns 2 functions.
-export async function scout(_target: Target): Promise<SpecInput[]> {
-  return ["clamp", "mean"].map((name) => ({
-    target: `pkg/mathx.py::${name}`,
-    source: `def ${name}(*args):\n    ...\n`,
-    docstring: `Fake ${name}.`,
-    imports: [],
-    nearby: [],
-  }));
+// The target's allowed functions, most in need of testing first. Needs SONAR_TOKEN, and the repo root as cwd.
+export async function scout(target: Pick<Target, "yaml">): Promise<SpecInput[]> {
+  return toSpecInputs(target.yaml);
 }
