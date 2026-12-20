@@ -4,9 +4,11 @@ The original clone is only used through `git worktree`; its own files are never 
 Stubs are real files on disk (not sys.modules entries), so processes spawned by a
 property's check code find them too.
 """
+import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path, PurePosixPath
@@ -95,21 +97,49 @@ def python_path(target_yaml: str | Path) -> str:
 
 
 def clone(repo_url: str, work: Path) -> Path:
-    """Clone the target into work/repo the first time; later calls reuse it."""
-    repo = work / "repo"
+    """Clone the target into its own folder under work/clones the first time; later calls update it to the latest code.
+
+    Targets share the work dir, so the folder name has a hash of the URL: two repos never get the same clone.
+    """
+    name = re.sub(r"[^A-Za-z0-9_-]", "_", repo_url.rstrip("/").removesuffix(".git").split("/")[-1])
+    repo = work / "clones" / f"{name}-{hashlib.sha256(repo_url.encode()).hexdigest()[:8]}"
     if not (repo / ".git").exists():
-        work.mkdir(parents=True, exist_ok=True)
+        repo.parent.mkdir(parents=True, exist_ok=True)
         git("clone", "--quiet", repo_url, str(repo))
+        return repo
+    try:
+        git("fetch", "--quiet", "--prune", "origin", cwd=repo)
+        git("remote", "set-head", "origin", "--auto", cwd=repo)  # the default branch can change too
+    except subprocess.CalledProcessError as e:
+        # A network problem must not fail every job of the night, so keep testing the code we have.
+        print(f"warning: could not update {repo_url}, using the existing clone: {e.stderr.strip()}", file=sys.stderr)
+        return repo
+    git("reset", "--quiet", "--hard", "origin/HEAD", cwd=repo)
     return repo
 
 
+def belongs_to(wt: Path, repo: Path) -> bool:
+    """Whether the worktree was made from this clone. Its .git file says "gitdir: <clone>/.git/worktrees/<name>"."""
+    gitdir = (wt / ".git").read_text(encoding="utf-8").removeprefix("gitdir:").strip()
+    return Path(os.path.realpath(repo / ".git")) in Path(os.path.realpath(wt / gitdir)).parents
+
+
 def worktree(repo: Path, work: Path, job_id: str) -> Path:
-    """Return a clean worktree for this job: created once, reset if anything in it changed."""
+    """Return a clean worktree for this job at the clone's commit: created once, reset if it differs.
+
+    One left by another clone holds another repo's code, so it is deleted and made again.
+    """
     wt = work / "worktrees" / re.sub(r"[^A-Za-z0-9_.-]", "_", job_id)
+    if (wt / ".git").exists() and not belongs_to(wt, repo):
+        shutil.rmtree(wt)
     if not (wt / ".git").exists():
         git("worktree", "prune", cwd=repo)
         git("worktree", "add", "--quiet", "--detach", str(wt), "HEAD", cwd=repo)
-    elif git("status", "--porcelain", "--ignored", cwd=wt).strip():
+        return wt
+    head = git("rev-parse", "HEAD", cwd=repo).strip()
+    if git("rev-parse", "HEAD", cwd=wt).strip() != head:
+        git("reset", "--quiet", "--hard", head, cwd=wt)
+    if git("status", "--porcelain", "--ignored", cwd=wt).strip():
         clean(wt)
     return wt
 
