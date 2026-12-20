@@ -43,8 +43,9 @@ Nothing: every rule we wrote got a clear answer.
 
 - **Hours unattended:** 1h 55m (time the pipeline was running, in 1 run)
 - **Crashes recovered:** 0
+- **Deeper rounds:** 0
 - **AI calls:** 4 by the Shipper; Spec Writer and Triage not recorded
 - **Estimated AI cost:** $1.00 for the Shipper (covered by the plan, billed $0)
-- **Plan-limit pauses:** not recorded
+- **Plan-limit pauses:** 0
 
 ☕ While you slept: 8,000 inputs tried, 4 rules turned into tests. Good morning.

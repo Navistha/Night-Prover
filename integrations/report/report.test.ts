@@ -112,7 +112,8 @@ test("busy night: the bug leads, every outcome is counted once, and the resume i
   assert.ok(log.includes("**Hours unattended:** 5h 8m ("));
   assert.ok(log.includes("**AI calls:** 9 by the Shipper; Spec Writer and Triage not recorded"));
   assert.ok(log.includes("$1.90 for the Shipper (covered by the plan, billed $0); cost not recorded for 1 of 8 rules"));
-  assert.ok(log.includes("**Plan-limit pauses:** not recorded"));
+  assert.ok(log.includes("**Deeper rounds:** 0\n"));
+  assert.ok(log.includes("**Plan-limit pauses:** 0"));
 });
 
 test("quiet night: nothing broke, and empty sections say so", () => {
@@ -237,7 +238,7 @@ test("no input at all: nothing is made up", () => {
   const md = buildReport({ target: TARGET, props: [], events: [], ships: [], verdicts: {} });
   assert.equal(headline(md), "No rules were checked tonight.");
   assert.equal(lastLine(md), "☕ Good morning.");
-  for (const label of ["Run", "Duration", "Status", "Hours unattended", "Crashes recovered", "AI calls", "Estimated AI cost", "Plan-limit pauses"]) {
+  for (const label of ["Run", "Duration", "Status", "Hours unattended", "Crashes recovered", "Deeper rounds", "AI calls", "Estimated AI cost", "Plan-limit pauses"]) {
     assert.ok(md.includes(`**${label}:** not recorded`), label);
   }
 });
@@ -263,6 +264,22 @@ test("without a verdict file or ship records, the property's own notes are used"
   assert.match(md, /Why it matters:\*\* reserve promises never to hand out more than is in stock, but it accepts a request one larger than the stock\.\n/);
   assert.ok(md.includes(`[PR #21](${prUrl(21)}), gate passed`));
   assert.ok(md.includes("Smallest failing input: not recorded")); // the second bug has no counterexample saved
+});
+
+test("night log: plan-limit pauses and deeper rounds are counted from the events", () => {
+  const pause = (minute: number, minutes: number) => event(minute, "Triage", "plan_limit_pause", "", { minutes });
+  const attack = (minute: number, note: string) => event(minute, "Prover", "state_change", "", { state: "ATTACKING", note });
+  const events = [
+    runStart(0, 0),
+    attack(1, "Hypothesis is trying to break it with up to 2,000 inputs"),
+    pause(10, 30), pause(40, 12),
+    attack(60, "deeper round 2: up to 4,000 inputs, aimed at untested inputs"),
+    attack(70, "deeper round 3: up to 8,000 inputs, aimed at untested inputs"),
+    runEnd(80, 4),
+  ];
+  const log = section(buildReport({ ...quietNight, events }), "Night shift log");
+  assert.ok(log.includes(`**Plan-limit pauses:** 2\n  - hit ${time(10)}, paused for 30m\n  - hit ${time(40)}, paused for 12m\n`));
+  assert.ok(log.includes("**Deeper rounds:** 2\n"));
 });
 
 const DAY = 24 * 60; // minutes

@@ -47,6 +47,7 @@ None found, but input coverage is not recorded for 4 of 6 rules.
 - **Hours unattended:** 43m (time the pipeline was running, in 2 runs)
 - **Crashes recovered:** 1
   - crashed 2026-12-19 23:08; resumed 2026-12-20 00:30 after the SpecWriter step
+- **Deeper rounds:** 0
 - **AI calls:** not recorded
 - **Estimated AI cost:** not recorded
 - **Plan-limit pauses:** 1

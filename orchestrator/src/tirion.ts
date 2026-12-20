@@ -13,7 +13,7 @@ const PRICE_PER_MTOK: Record<string, { input: number; output: number }> = {
   "claude-opus-5-5": { input: 4, output: 20 },
 };
 const DEFAULT_PRICE = PRICE_PER_MTOK["claude-opus-5-5"];
-const PLAN_LIMIT = /usage limit|plan limit|limit reached/i;
+export const PLAN_LIMIT = /usage limit|plan limit|limit reached/i;
 
 // Absolute path to the tirion executable, from TIRION_BIN, so a PATH entry cannot substitute another program.
 function tirionBin(): string {

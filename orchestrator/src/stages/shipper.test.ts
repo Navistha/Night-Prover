@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { move, openState, type Property } from "../state/store.js";
+import { PlanLimitError } from "../tirion.js";
 import { insideRepo, WorkerTimeoutError, type Spawn } from "../worker.js";
 import { shipper } from "./shipper.js";
 import { triage, triaged } from "./triage.js";
@@ -93,6 +94,15 @@ test("no final outcome: the property is unchanged, the reason is logged, and a s
     assert.equal(logged.length, 2);
     assert.equal(f.calls.length, calls);
   }
+});
+
+test("a plan limit in the ship record is thrown on, and the next call starts over", async () => {
+  const dir = workDir();
+  const limited = fake(dir, { status: "failed", reason: "Tirion: exit 1, error, usage limit reached, try again later" }, 1);
+  await assert.rejects(shipper(checked, target, noLog, limited.run, dir), PlanLimitError);
+  const f = fake(dir, { status: "SHIPPED", pr: PR });
+  assert.equal((await shipper(checked, target, noLog, f.run, dir)).state, "SHIPPED");
+  assert.equal(f.calls.length, 1);
 });
 
 test("REAL_BUG: verdict is saved, survives a restart, and the issue is filed once", async () => {

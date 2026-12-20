@@ -34,7 +34,7 @@ const jobId = (p: Property) => `${p.id}@r${p.round}`;
 // Every verdict is saved to <workDir>/verdicts/<id>@r<round>.json first, so a resume loads it instead of asking Tirion
 // again; a REAL_BUG verdict file is the verdict.json that integrations/github/ship.ts takes.
 // An error is retried once; after that the property stays BROKEN as UNSURE, so nothing unchecked is filed as a bug.
-// A Claude plan limit stops the run, since every later call would fail too.
+// A Claude plan limit is thrown on at once: the pipeline pauses and calls again (budget.ts).
 export async function triage(
   p: Property,
   source: string,

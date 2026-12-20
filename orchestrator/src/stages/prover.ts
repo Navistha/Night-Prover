@@ -55,12 +55,14 @@ export function proverFinished(p: Property, workDir = ".np-work"): boolean {
 
 // Runs workers.prover for one round. ATTACKING -> HELD | BROKEN | INCONCLUSIVE.
 // A finished job is loaded from its result file instead of run again; an ERROR is retried once.
+// binsFirst is for deeper rounds (budget.ts): aim at input categories no earlier round hit.
 export async function prover(
   p: Property,
   target: Pick<Target, "yaml" | "proverTimeoutS" | "proverMaxExamples">,
   log: (message: string) => void,
   run?: Spawn,
   workDir = ".np-work",
+  binsFirst = false,
 ): Promise<Property> {
   const job = {
     job_id: jobId(p),
@@ -75,7 +77,7 @@ export async function prover(
   // A worker that exits non-zero is a broken setup (no Python, bad path): that stops the run instead.
   const attempt = async (): Promise<Result> => {
     try {
-      return await runWorker<Result>("prover", job, dir, target.proverTimeoutS + SETUP_S, run);
+      return await runWorker<Result>("prover", job, dir, target.proverTimeoutS + SETUP_S, run, binsFirst);
     } catch (e) {
       if (!(e instanceof WorkerTimeoutError)) throw e;
       return { job_id: job.job_id, status: "ERROR", examples_run: 0, counterexample: null, bins_hit: {}, duration_s: 0, error: e.message };

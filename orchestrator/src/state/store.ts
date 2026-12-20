@@ -41,7 +41,8 @@ export async function openState(file: string, runId: string) {
   const props = new Map<string, Property>();
   let functions: SpecInput[] | undefined;
   // "running" or "finished", from the newest run record; "running" at start means the last run never finished.
-  let lastRun: { status: string; at: string } | undefined;
+  // It keeps its deadline (budget.ts), which the run that resumes it reuses.
+  let lastRun: { status: string; at: string; deadline?: string } | undefined;
   for (const r of await store.list("org")) {
     if (r.orgId !== runId) continue;
     const v = JSON.parse(r.content);
@@ -60,8 +61,8 @@ export async function openState(file: string, runId: string) {
       await put(fns, "functions");
       return fns;
     },
-    async saveRun(status: "running" | "finished") {
-      await put({ status, at: new Date().toISOString() }, "run");
+    async saveRun(status: "running" | "finished", deadline: number) {
+      await put({ status, at: new Date().toISOString(), deadline: new Date(deadline).toISOString() }, "run");
     },
     async save(p: Property) {
       props.set(p.id, p);

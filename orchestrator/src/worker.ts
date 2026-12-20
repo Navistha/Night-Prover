@@ -50,7 +50,7 @@ export const runCommand: Spawn = (cmd, args, cwd, timeoutMs, env) =>
   });
 
 // dir holds job.json and result.json. If the same job already has a result there, it is reused (no double work).
-export async function runWorker<T = unknown>(name: string, job: unknown, dir: string, timeoutS = 600, run: Spawn = runCommand): Promise<T> {
+export async function runWorker<T = unknown>(name: string, job: unknown, dir: string, timeoutS = 600, run: Spawn = runCommand, binsFirst = false): Promise<T> {
   mkdirSync(dir, { recursive: true });
   const jobPath = join(dir, "job.json");
   const outPath = join(dir, "result.json");
@@ -61,7 +61,9 @@ export async function runWorker<T = unknown>(name: string, job: unknown, dir: st
   rmSync(outPath, { force: true });
   writeFileSync(jobPath, jobText);
   const python = process.env.NP_PYTHON || "python";
-  const code = await run(python, ["-m", `workers.${name}`, "--job", jobPath, "--out", outPath], ROOT, timeoutS * 1000, workerEnv());
+  // Only the prover knows --bins-first: it aims the search at input categories no earlier round hit.
+  const args = ["-m", `workers.${name}`, "--job", jobPath, "--out", outPath, ...(binsFirst ? ["--bins-first"] : [])];
+  const code = await run(python, args, ROOT, timeoutS * 1000, workerEnv());
   if (code !== 0) throw new Error(`worker ${name} exited ${code}`);
   return JSON.parse(readFileSync(outPath, "utf8"));
 }
