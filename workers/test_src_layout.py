@@ -1,6 +1,6 @@
 """python -m pytest workers/test_src_layout.py
 
-Runs the real sandbox, prover and vacuity workers on a small local git repo, with its code in the root and in src/.
+Runs the real sandbox, prover and vacuity workers on small local git repos, with their code in the root and in src/.
 """
 import os
 import shutil
@@ -15,9 +15,18 @@ from workers import prover, sandbox, vacuity
 CODE = "def double(x):\n    return x * 2\n"
 
 
+def publish(repo: Path) -> Path:
+    """Commits everything in the repo and returns a git bundle of it: a one-file remote that needs no network or shell."""
+    sandbox.git("add", ".", cwd=repo)
+    sandbox.git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "--quiet", "-m", "code", cwd=repo)
+    bundle = repo.with_suffix(".bundle")
+    sandbox.git("bundle", "create", "--quiet", str(bundle), "HEAD", "--branches", cwd=repo)
+    return bundle
+
+
 @pytest.fixture
 def make_target(monkeypatch):
-    """Returns a function that commits CODE to a new repo and gives (target yaml, work dir)."""
+    """Returns a function that commits code to a new repo and gives (target yaml, work dir). All targets share the work dir."""
     base = Path(sandbox.REPO) / ".np-work" / "tmp"  # every path must be inside the repo
     base.mkdir(parents=True, exist_ok=True)
     tmp = Path(os.path.realpath(tempfile.mkdtemp(prefix="src-layout-", dir=base)))
@@ -25,17 +34,16 @@ def make_target(monkeypatch):
     monkeypatch.setattr(sys, "path", list(sys.path))
     monkeypatch.chdir(Path.cwd())  # the prover changes it; this puts it back
 
-    def make(folder: str, setting: str) -> tuple[Path, Path]:
-        repo = tmp / "work" / "repo"  # where the sandbox keeps its clone, so nothing is cloned
+    def make(folder: str, setting: str, name: str = "demo", code: str = CODE) -> tuple[Path, Path]:
+        repo = tmp / "origins" / name
         package = repo / folder / "np_demo"
         package.mkdir(parents=True)
         (package / "__init__.py").write_text("", encoding="utf-8")
-        (package / "maths.py").write_text(CODE, encoding="utf-8")
-        sandbox.git("init", "--quiet", cwd=repo)
-        sandbox.git("add", ".", cwd=repo)
-        sandbox.git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "--quiet", "-m", "code", cwd=repo)
-        target = tmp / "demo.yaml"
-        target.write_text(f"repo: already-cloned\nstubs: []\n{setting}", encoding="utf-8")
+        (package / "maths.py").write_text(code, encoding="utf-8")
+        sandbox.git("init", "--quiet", "--initial-branch=main", cwd=repo)
+        bundle = publish(repo)
+        target = tmp / f"{name}.yaml"
+        target.write_text(f"repo: {bundle.as_posix()}\nstubs: []\n{setting}", encoding="utf-8")
         return target, tmp / "work"
 
     yield make
@@ -65,6 +73,48 @@ def test_prover_and_vacuity_import_the_target(make_target, folder, setting):
     checked = vacuity.run_job(job)
     assert checked["status"] == "VACUITY_CHECKED", checked["error"]
     assert checked["mutants_killed"] > 0
+
+
+def test_each_target_gets_its_own_code(make_target):
+    first, work = make_target(".", "", "first", "NAME = 'first'\n")
+    second, _ = make_target("src", "python_path: src\n", "second", "NAME = 'second'\n")
+
+    def code(target, job_id):
+        wt, _ = sandbox.prepare(target, work, job_id)
+        return (wt / sandbox.python_path(target) / "np_demo" / "maths.py").read_text(encoding="utf-8")
+
+    assert code(first, "a") == "NAME = 'first'\n"
+    assert code(second, "b") == "NAME = 'second'\n"
+    # A worktree left under the same job id by another target's clone is replaced, not reused.
+    assert code(second, "a") == "NAME = 'second'\n"
+    assert code(first, "a") == "NAME = 'first'\n"
+
+
+def test_reused_clone_and_worktree_get_the_latest_code(make_target, capsys):
+    target, work = make_target(".", "", code="VERSION = 1\n")
+    origin = work.parent / "origins" / "demo"
+    source = origin / "np_demo" / "maths.py"
+
+    def code(job_id):
+        wt, _ = sandbox.prepare(target, work, job_id)
+        return (wt / "np_demo" / "maths.py").read_text(encoding="utf-8")
+
+    assert code("old") == "VERSION = 1\n"
+
+    source.write_text("VERSION = 2\n", encoding="utf-8")
+    bundle = publish(origin)
+    assert code("new") == "VERSION = 2\n"
+    assert code("old") == "VERSION = 2\n"  # a worktree from before the update moves along
+
+    sandbox.git("checkout", "--quiet", "-b", "trunk", cwd=origin)  # the remote gets another default branch
+    source.write_text("VERSION = 3\n", encoding="utf-8")
+    publish(origin)
+    assert code("old") == "VERSION = 3\n"
+    assert "warning" not in capsys.readouterr().err
+
+    bundle.unlink()  # the remote cannot be reached: warn and go on with the code we have
+    assert code("old") == "VERSION = 3\n"
+    assert "could not update" in capsys.readouterr().err
 
 
 def test_activate_order(monkeypatch, tmp_path):
