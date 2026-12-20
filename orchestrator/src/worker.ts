@@ -11,6 +11,7 @@ export type Spawn = (cmd: string, args: string[], cwd: string, timeoutMs: number
 const WORKER_ENV = [
   "PATH", "HOME", "USERPROFILE", "SYSTEMROOT", "TEMP", "TMP", "TMPDIR", "LANG",
   "PYTHONPATH", "PYTHONHASHSEED", "VIRTUAL_ENV", "NP_PYTHON",
+  "APPDATA", // Windows: Python finds `pip install --user` packages under %APPDATA%\Python
 ];
 const workerEnv = (): NodeJS.ProcessEnv =>
   Object.fromEntries(WORKER_ENV.filter((k) => process.env[k] !== undefined).map((k) => [k, process.env[k]]));
