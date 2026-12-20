@@ -1,0 +1,66 @@
+// npx --prefix orchestrator tsx --test integrations/github/ship.test.ts
+// The pytest case needs a Python with pytest and hypothesis: NP_PYTHON, or else python. Without one it is skipped.
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { importName, parseTargetYaml } from "../sonar/scout.ts";
+import { importPaths, issueBody, measureCoverage, runPytest } from "./ship.ts";
+
+const yaml = (extra = "") => `repo: https://github.com/o/r\nsonar_organization: o\nsonar_project_key: k\n${extra}`;
+const CHECK = "from np_demo.maths import double\n\ndef check(x):\n    assert double(x) == x + x\n";
+const property = {
+  id: "src.np_demo.maths.double#adds-itself", target: "src/np_demo/maths.py::double", claim: "c", state: "VACUITY_CHECKED",
+  strategy: "from hypothesis import strategies as st\nstrategies = {'x': st.integers()}\n", check: CHECK,
+  bins: [{ name: "any", predicate: "True" }],
+};
+
+test("python_path: default, tidied, and refused outside the repo", () => {
+  assert.equal(parseTargetYaml(yaml()).pythonPath, ".");
+  for (const [given, expected] of [[".", "."], ["src", "src"], ["./src/", "src"], ["lib/python", "lib/python"]]) {
+    assert.equal(parseTargetYaml(yaml(`python_path: ${given}\n`)).pythonPath, expected);
+  }
+  for (const bad of ["..", "../x", "src/../..", "/etc", "C:/x", "a\\b"]) {
+    assert.throws(() => parseTargetYaml(yaml(`python_path: ${bad}\n`)), /python_path/, bad);
+  }
+});
+
+test("import name: without python_path, and only when that changes it", () => {
+  assert.equal(importName("src/pkg/mod.py", "src"), "pkg.mod");
+  assert.equal(importName("src/pkg/__init__.py", "src"), "pkg");
+  assert.equal(importName("pkg/mod.py", "."), undefined);
+  assert.equal(importName("tools/mod.py", "src"), undefined);
+});
+
+test("repro snippet: adds python_path only when there is one", () => {
+  const body = (pythonPath: string) => issueBody(property, { explanation: "e" }, [["x", "1"]], pythonPath);
+  assert.ok(body("src").includes('repository.\nimport sys\nsys.path.insert(0, "src")\nfrom np_demo.maths import double\n'));
+  assert.ok(body(".").includes("repository.\nfrom np_demo.maths import double\n"));
+});
+
+const python = process.env.NP_PYTHON || "python";
+function hasPytest(): boolean {
+  try {
+    execFileSync(python, ["-c", "import pytest, hypothesis"], { stdio: "ignore" });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+test("pytest and the coverage run import code from src/", { skip: !hasPytest() && "no Python with pytest and hypothesis" }, async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "np-ship-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  for (const dir of ["src/np_demo", "tests"]) mkdirSync(join(root, dir), { recursive: true });
+  writeFileSync(join(root, "src/np_demo/__init__.py"), "");
+  writeFileSync(join(root, "src/np_demo/maths.py"), "def double(x):\n    return x * 2\n");
+  writeFileSync(join(root, "tests/test_demo.py"), `${CHECK}\ndef test_it():\n    check(3)\n`);
+
+  assert.deepEqual(importPaths(root, "src"), [join(root, "src"), root]);
+  const passed = await runPytest(python, root, "tests/test_demo.py", "src");
+  assert.equal(passed.result, "passed", passed.output);
+  assert.equal((await runPytest(python, root, "tests/test_demo.py", ".")).result, "error"); // so the setting is what makes it work
+  assert.deepEqual(measureCoverage(python, root, property, "src").binsHit, ["any"]);
+});

@@ -24,6 +24,8 @@ exec(check, ns)
 hypothesis.given(**ns["strategies"])(ns["check"])()
 ```
 
+Import the target's module by its path with `/` replaced by `.`, unless the input has a line `Import the module as: <name>`: then `check` must import it by exactly that name. `id` and `target` still use the full path.
+
 A bin covers an input when `eval(predicate, {**ns, **inputs})` is true, where `inputs` maps argument names to generated values.
 
 ## Rules

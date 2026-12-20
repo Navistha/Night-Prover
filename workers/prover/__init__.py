@@ -17,7 +17,7 @@ from hypothesis import HealthCheck, event, given, settings, target
 from hypothesis.database import DirectoryBasedExampleDatabase
 from hypothesis.errors import HypothesisException
 
-from workers.sandbox import activate, prepare
+from workers.sandbox import activate, prepare, python_path
 
 
 def safe_name(s: str) -> str:
@@ -42,7 +42,7 @@ def to_json(value):
 def load(prop: dict, target: str, work: Path) -> dict:
     """Prepare the sandbox and exec the property's code; returns its namespace."""
     wt, stubs = prepare(target, work, prop["id"])
-    activate(wt, stubs)
+    activate(wt, stubs, python_path(target))
     os.chdir(wt)
     ns: dict = {}
     exec(prop["strategy"], ns)

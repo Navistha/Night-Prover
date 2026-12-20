@@ -14,7 +14,7 @@ import time
 import traceback
 from pathlib import Path
 
-from workers.sandbox import clean, prepare
+from workers.sandbox import clean, prepare, python_path
 
 RERUNS = 5
 TEST_FILE = "tests/test_night_prover_vacuity.py"
@@ -26,8 +26,11 @@ MUTMUT = [sys.executable, "-c", "from mutmut.__main__ import cli; cli()"]
 TEST_TEMPLATE = """\
 # Written by workers.vacuity for one run; the worktree is cleaned afterwards.
 import sys
+from pathlib import Path
 
-sys.path.insert(0, {stubs!r})
+# Relative to this file: mutmut runs a copy of it that sits next to the mutated code.
+root = Path(__file__).resolve().parents[1]
+sys.path[:0] = [{stubs!r}, str(root / {python_path!r}), str(root)]
 from hypothesis import given, settings
 
 ns = {{}}
@@ -80,7 +83,8 @@ def count_mutants(wt: Path, path: str, function: str, deadline: float) -> tuple[
 
     (0, total) also when the property never runs any mutated code: mutmut then stops early.
     """
-    module = path.removesuffix(".py").replace("/", ".")
+    # mutmut names mutants after the import name, for which it only knows the repo root and src/.
+    module = path.removesuffix(".py").replace("/", ".").removeprefix("src.")
     pattern = f"{module}.x_{function}__mutmut_*"
     done = run([*MUTMUT, "run", pattern], wt, deadline - time.monotonic())
     output = done.stdout + done.stderr
@@ -114,7 +118,13 @@ def run_job(job: dict) -> dict:
         test = wt / TEST_FILE
         test.parent.mkdir(exist_ok=True)
         test.write_text(
-            TEST_TEMPLATE.format(stubs=str(stubs), strategy=prop["strategy"], check=prop["check"], examples=budget["max_examples"]),
+            TEST_TEMPLATE.format(
+                stubs=str(stubs),
+                python_path=python_path(job["target"]),
+                strategy=prop["strategy"],
+                check=prop["check"],
+                examples=budget["max_examples"],
+            ),
             encoding="utf-8",
         )
         (wt / "setup.cfg").write_text(mutmut_config(wt, path), encoding="utf-8")

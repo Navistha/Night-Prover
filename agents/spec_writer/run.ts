@@ -7,6 +7,7 @@ export type SpecInput = {
   docstring: string;
   imports: string[]; // the module's import lines
   nearby: string[]; // names of other functions in the same module
+  module?: string; // the name to import it by, if that is not the target path with dots (python_path in the target yaml)
 };
 
 export type Property = {
@@ -27,7 +28,7 @@ const PROMPT = readFileSync(new URL("./prompt.md", import.meta.url), "utf8");
 // cwd must be the target repo checkout, never Night-Rover, so the model cannot see agents/examples/gold.
 export async function writeSpecs(fn: SpecInput, cwd: string, timeoutS = 600): Promise<Property[]> {
   const prompt = `${PROMPT}
-target: ${fn.target}
+target: ${fn.target}${fn.module ? `\n\nImport the module as: ${fn.module}` : ""}
 
 Docstring:
 \`\`\`
