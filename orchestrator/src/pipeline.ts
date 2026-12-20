@@ -99,7 +99,9 @@ try {
     for (const p of st.pick("BROKEN").filter((p) => !triaged(p))) await save(await triage(p), "Triage");
   }
 
-  for (const p of st.pick("HELD", "INCONCLUSIVE")) await save(await vacuity(p), "Vacuity");
+  for (const p of st.pick("HELD", "INCONCLUSIVE")) {
+    await save(await vacuity(p, target, (m) => logger.event("Vacuity", "retry", m, { property: p.id })), "Vacuity");
+  }
   // Real bugs become GitHub issues, vetted properties become PRs. Properties without a final outcome stay as they are.
   const toShip = () => [...st.pick("BROKEN").filter((p) => p.verdict_path && !p.issue_url), ...st.pick("VACUITY_CHECKED")];
   for (const p of toShip()) {
