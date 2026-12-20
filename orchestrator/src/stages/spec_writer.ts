@@ -60,7 +60,7 @@ export const specsSaved = (fn: SpecInput, workDir = ".np-work") => existsSync(in
 // Writes PROPOSED properties for one function with agents/spec_writer (Tirion, ask mode, cwd = target checkout).
 // The properties are saved to <workDir>/specs/ first, so a resume loads them instead of asking Tirion again.
 // An error is retried once; after that the function gets no properties this run (logged) and is tried again next run.
-// A Claude plan limit stops the run, since every later call would fail too.
+// A Claude plan limit is thrown on at once: the pipeline pauses and calls again (budget.ts).
 export async function specWriter(
   fn: SpecInput,
   cwd: string,

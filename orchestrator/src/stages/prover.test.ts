@@ -28,7 +28,9 @@ const ERROR = { ...HELD, status: "ERROR", examples_run: 0, error: "Traceback:\n 
 // Fake command runner: each call writes the next result, or throws it when it is an Error.
 function fake(...results: (object | Error)[]) {
   const jobs: any[] = [];
+  const flags: string[][] = []; // what follows --job and --out
   const run: Spawn = async (_cmd, args) => {
+    flags.push(args.slice(6));
     const job = JSON.parse(readFileSync(args[3], "utf8"));
     const r = results[jobs.length];
     jobs.push(job);
@@ -36,7 +38,7 @@ function fake(...results: (object | Error)[]) {
     writeFileSync(args[5], JSON.stringify({ job_id: job.job_id, duration_s: 1, ...r }));
     return 0;
   };
-  return { run, jobs };
+  return { run, jobs, flags };
 }
 const noLog = () => {};
 
@@ -103,6 +105,16 @@ test("rerunning the same job loads the result file without running the worker", 
   assert.equal(f.jobs.length, 1);
   assert.equal(second.state, first.state);
   assert.deepEqual(second.bins_hit, first.bins_hit);
+});
+
+test("--bins-first only when asked for, also on the retry, and the job itself stays the same", async () => {
+  const usual = fake(HELD);
+  await prover(prop, target, noLog, usual.run, workDir());
+  assert.deepEqual(usual.flags, [[]]);
+  const deeper = fake(ERROR, HELD);
+  await prover(prop, target, noLog, deeper.run, workDir(), true);
+  assert.deepEqual(deeper.flags, [["--bins-first"], ["--bins-first"]]);
+  assert.deepEqual(Object.keys(deeper.jobs[0]), Object.keys(usual.jobs[0]));
 });
 
 test("broken setup and paths outside the repo stop the run", async () => {

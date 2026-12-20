@@ -526,15 +526,21 @@ function restarts({ runs }: Night): string[] {
   });
 }
 
-/** A plan limit stops the pipeline with a crash event that names it (PlanLimitError in orchestrator/src/tirion.ts). */
+/** The pipeline logs a "plan_limit_pause" each time it waits (orchestrator/src/budget.ts). Older logs have a crash that names the limit. */
 function planLimitPauses({ runs }: Night): string[] {
-  return runs.flatMap((run, index) => {
-    const hit = run.find(({ event, error }) => event === "crash" && /plan usage limit/i.test(String(error)));
-    if (!hit) return [];
-    const next = runs[index + 1]?.at(0);
-    return [`hit ${when(hit.at)}, ${next ? `back to work ${when(next.at)} (${duration(ms(next.at) - ms(hit.at))})` : "not resumed"}`];
-  });
+  return runs.flatMap((run, index) =>
+    run.flatMap((hit) => {
+      if (hit.event === "plan_limit_pause") return [`hit ${when(hit.at)}, paused for ${duration(Number(hit.minutes) * 60_000)}`];
+      if (hit.event !== "crash" || !/plan usage limit/i.test(String(hit.error))) return [];
+      const next = runs[index + 1]?.at(0);
+      return [`hit ${when(hit.at)}, ${next ? `back to work ${when(next.at)} (${duration(ms(next.at) - ms(hit.at))})` : "not resumed"}`];
+    }),
+  );
 }
+
+/** Extra prover rounds in the time that was left, from the notes deeperRound() in orchestrator/src/budget.ts writes. */
+const deeperRounds = ({ runs }: Night) =>
+  runs.flat().filter(({ event, state, note }) => event === "state_change" && state === "ATTACKING" && /^deeper round \d+:/.test(String(note))).length;
 
 /** Only the ship records keep AI sessions and their cost. */
 function aiUse({ ships, props, night }: Context): string[] {
@@ -563,8 +569,9 @@ function shiftLog(c: Context): string {
     `- **Hours unattended:** ${start ? `${duration(worked)} (time the pipeline was running, in ${count(runs.length, "run")})` : MISSING}`,
     ...list("Crashes recovered", all.filter((line) => !byHand.includes(line)), start ? "0" : MISSING),
     ...(byHand.length > 0 ? list("Restarts after Ctrl+C", byHand, "0") : []),
+    `- **Deeper rounds:** ${start ? num(deeperRounds(c.night)) : MISSING}`,
     ...aiUse(c),
-    ...list("Plan-limit pauses", planLimitPauses(c.night), MISSING),
+    ...list("Plan-limit pauses", planLimitPauses(c.night), start ? "0" : MISSING),
   ].join("\n");
 }
 

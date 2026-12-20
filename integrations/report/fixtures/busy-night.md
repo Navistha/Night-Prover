@@ -102,8 +102,9 @@ Rules Triage rewrote because the rule itself was wrong: 2 (each is counted by ho
 - **Hours unattended:** 5h 8m (time the pipeline was running, in 2 runs)
 - **Crashes recovered:** 1
   - killed, last sign of life 2026-12-20 00:50; resumed 2026-12-20 00:52 in the Prover step, at rule 10 of 15
+- **Deeper rounds:** 0
 - **AI calls:** 9 by the Shipper; Spec Writer and Triage not recorded
 - **Estimated AI cost:** $1.90 for the Shipper (covered by the plan, billed $0); cost not recorded for 1 of 8 rules
-- **Plan-limit pauses:** not recorded
+- **Plan-limit pauses:** 0
 
 ☕ While you slept: 21,173 inputs tried, 5 rules turned into tests, 2 bugs found. Good morning.

@@ -4,6 +4,7 @@ Every property JSON (`contracts/property.schema.json`) has a `state`. Each chang
 
 ```
 PROPOSED -> ATTACKING(round) -> HELD | BROKEN | INCONCLUSIVE
+HELD | INCONCLUSIVE -> ATTACKING(round + 1), a deeper round, while time remains
 HELD | INCONCLUSIVE -> VACUITY_CHECKED -> SHIPPED | REJECTED
 BROKEN -> triage -> REAL_BUG (stays BROKEN, GitHub issue)
                  -> PROPOSED (rewrites + 1; when rewrites would pass 2 -> REJECTED)
@@ -13,12 +14,16 @@ BROKEN -> triage -> REAL_BUG (stays BROKEN, GitHub issue)
 |---|---|---|---|
 | PROPOSED | attack stage (Hypothesis, CrossHair) picks it up | full property; `round`, `rewrites`; history note "written by spec_writer" or "rewritten by triage: ..." | ATTACKING |
 | ATTACKING | attack stage when the round finishes | `round` (starts at 1); history note says which tools ran | HELD, BROKEN, INCONCLUSIVE |
-| HELD | vacuity stage (mutmut) | the wording below, e.g. "no counterexample in N inputs" or "proven (CrossHair exhaustive)" | VACUITY_CHECKED, REJECTED |
-| INCONCLUSIVE | vacuity stage (mutmut) | why it was inconclusive (timeout, CrossHair could not decide, ...) | VACUITY_CHECKED, REJECTED |
+| HELD | attack stage (deeper round) while time remains, then vacuity stage (mutmut) | the wording below, e.g. "no counterexample in N inputs" or "proven (CrossHair exhaustive)" | ATTACKING (deeper round), VACUITY_CHECKED, REJECTED |
+| INCONCLUSIVE | attack stage (deeper round) while time remains, then vacuity stage (mutmut) | why it was inconclusive (timeout, CrossHair could not decide, ...) | ATTACKING (deeper round), VACUITY_CHECKED, REJECTED |
 | BROKEN | triage | counterexample input and error; after triage, the verdict. REAL_BUG: explanation and GitHub issue URL in history, and the property stays BROKEN (end state) | PROPOSED (rewrite), REJECTED (rewrite limit) |
 | VACUITY_CHECKED | ship stage (pytest test, Tirion PR, SonarQube gate) | mutants killed / total | SHIPPED, REJECTED |
 | SHIPPED | none (end state) | PR URL and quality gate result | none |
 | REJECTED | none (end state) | reason at the start of the history note, see below | none |
+
+Deeper rounds: once no property is PROPOSED, ATTACKING or waiting for triage, HELD and INCONCLUSIVE properties go back to ATTACKING with `round + 1` and the note "deeper round N: up to X inputs, aimed at untested inputs", fewest `examples_run` first. None starts later than `--reserve-min` minutes before the run's deadline. A property whose last round could not try a single input is not deepened. `bins_hit` adds up over deeper rounds.
+
+Claude plan limit: the run pauses and retries. If the limit still holds at the deadline, the property keeps its state and the next run picks it up.
 
 Vacuity rejections start their note with a reason code, `<code>: <detail>` (also the `reason` field in `events.jsonl`):
 

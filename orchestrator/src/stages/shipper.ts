@@ -1,5 +1,6 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync } from "node:fs";
 import { contractProperty, move, type Property, type Target } from "../state/store.js";
+import { PLAN_LIMIT, PlanLimitError } from "../tirion.js";
 import { insideRepo, ROOT, runCommand, saveJson, WorkerTimeoutError, type Spawn } from "../worker.js";
 
 // The fields used here of the record integrations/github/ship.ts saves in .np-work/ship/<slug>.json.
@@ -77,6 +78,11 @@ export async function shipper(
 
   const record: ShipRecord = JSON.parse(readFileSync(recordPath, "utf8"));
   if (record.property !== p.id) throw new Error(`${recordPath} belongs to ${record.property}, not ${p.id}`);
+  // ship.ts runs on its own, so a plan limit only shows in its record. That is no result: without the record it starts over.
+  if (record.status === "failed" && PLAN_LIMIT.test(record.reason ?? "")) {
+    rmSync(recordPath);
+    throw new PlanLimitError(`ship.ts: Claude plan usage limit: ${record.reason}`);
+  }
   const settled = settle(p, record);
   if (settled) return settled;
 
