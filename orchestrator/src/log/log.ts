@@ -20,6 +20,13 @@ export const WORDS: Record<string, string> = {
   SHIPPED: "shipped as a pytest test",
   REJECTED: "rejected",
 };
+// Reason codes of a vacuity rejection, the "<code>: <detail>" at the start of its history note (contracts/states.md).
+const REJECTED_BECAUSE: Record<string, string> = {
+  vacuous: "the property noticed none of the bugs planted in its function",
+  flaky: "the property does not give the same result every time",
+  vacuity_unsupported: "could not run the vacuity check on a decorated function",
+  vacuity_error: "the vacuity check itself failed, so the property stays unchecked",
+};
 const WITH_ROUND = ["ATTACKING", "HELD", "BROKEN", "INCONCLUSIVE"];
 
 export type Logger = ReturnType<typeof openLog>;
@@ -43,9 +50,13 @@ export function openLog(runsRoot: string, start = new Date()) {
     change(stage: string, p: Property) {
       const note = p.history.at(-1)?.note ?? "";
       const round = WITH_ROUND.includes(p.state) ? ` round ${p.round}` : "";
-      const what = p.state === "PROPOSED" ? `proposed${p.rewrites ? ` again (rewrite ${p.rewrites})` : ""}: "${p.claim}"` : `${WORDS[p.state] ?? p.state} - ${note}`;
+      let what = `${WORDS[p.state] ?? p.state} - ${note}`;
+      if (p.state === "PROPOSED") what = `proposed${p.rewrites ? ` again (rewrite ${p.rewrites})` : ""}: "${p.claim}"`;
+      const [, code, detail] = (p.state === "REJECTED" && /^(\w+): (.*)$/.exec(note)) || [];
+      const reason = code && Object.hasOwn(REJECTED_BECAUSE, code) ? code : undefined;
+      if (reason) what = `Rejected: ${REJECTED_BECAUSE[reason]} (${detail})`;
       event(stage, "state_change", `${p.id}${round}: ${what}`, {
-        property: p.id, state: p.state, round: p.round, rewrites: p.rewrites, note,
+        property: p.id, state: p.state, round: p.round, rewrites: p.rewrites, note, reason,
       });
     },
   };

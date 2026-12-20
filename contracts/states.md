@@ -18,7 +18,16 @@ BROKEN -> triage -> REAL_BUG (stays BROKEN, GitHub issue)
 | BROKEN | triage | counterexample input and error; after triage, the verdict. REAL_BUG: explanation and GitHub issue URL in history, and the property stays BROKEN (end state) | PROPOSED (rewrite), REJECTED (rewrite limit) |
 | VACUITY_CHECKED | ship stage (pytest test, Tirion PR, SonarQube gate) | mutants killed / total | SHIPPED, REJECTED |
 | SHIPPED | none (end state) | PR URL and quality gate result | none |
-| REJECTED | none (end state) | reason in the history note: `vacuous` (killed no mutants), `rewrite limit` (more than 2 rewrites), or `sonar gate failed` | none |
+| REJECTED | none (end state) | reason at the start of the history note, see below | none |
+
+Vacuity rejections start their note with a reason code, `<code>: <detail>` (also the `reason` field in `events.jsonl`):
+
+- `vacuous`: the property killed no mutant.
+- `flaky`: it failed at least one of 5 reruns on the unmutated code.
+- `vacuity_unsupported`: the function is decorated, and mutmut cannot mutate decorated functions. Not retried.
+- `vacuity_error`: the check failed twice for another reason (crash, timeout).
+
+Nothing unchecked ships, so the last two are rejected too. Other rejections: `rewrite limit` (more than 2 rewrites), `sonar gate failed`, or the shipper's reason for not opening a PR.
 
 Rewrites: triage's WRONG_PROPERTY verdict sends the corrected property back to PROPOSED with `rewrites + 1`. A property that is BROKEN again after 2 rewrites goes to REJECTED instead of a third rewrite.
 
