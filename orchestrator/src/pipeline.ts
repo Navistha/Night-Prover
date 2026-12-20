@@ -3,19 +3,20 @@
 // State is saved after every property change; a rerun skips work already done (contracts/states.md).
 // Every event is logged to runs/<date>/run.log and runs/<date>/events.jsonl (log/log.ts).
 import { mkdirSync, readFileSync, realpathSync } from "node:fs";
-import { basename, dirname, join, relative, sep } from "node:path";
+import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse } from "yaml";
 import { move, openState, type Property, type Target } from "./state/store.js";
 import { openLog } from "./log/log.js";
 import { resumeInfo } from "./log/resume.js";
 import { scout } from "./stages/scout.js";
-import { specWriter } from "./stages/spec_writer.js";
+import { specsSaved, specWriter } from "./stages/spec_writer.js";
 import { maxExamples, prover } from "./stages/prover.js";
 import { triage, triaged } from "./stages/triage.js";
 import { vacuity } from "./stages/vacuity.js";
 import { shipper } from "./stages/shipper.js";
 import { reporter } from "./stages/reporter.js";
+import { syncClone } from "../../integrations/sonar/scout.js";
 
 const arg = process.argv[2];
 if (!arg) throw new Error("usage: pipeline.ts targets/<name>.yaml");
@@ -77,10 +78,16 @@ try {
     });
   }
 
-  // spec_writer: functions that have no properties yet.
+  // Spec writer and triage run Tirion in the target checkout, never in Night-Rover, so the model cannot see the gold properties.
+  const checkout = resolve(syncClone(target.repo));
+  const sources = new Map(functions.map((f) => [f.target, f.source]));
+
+  // spec_writer: written properties are saved per function in .np-work/specs/, so a resume adds any that were not stored yet.
   for (const fn of functions) {
-    if (all().some((p) => p.target === fn.target)) continue;
-    for (const p of await specWriter(fn)) await save(p, "SpecWriter");
+    if (!specsSaved(fn) && all().some((p) => p.target === fn.target)) continue; // written before specs were saved
+    const fresh = (await specWriter(fn, checkout, (m) => logger.event("SpecWriter", "warning", m, { function: fn.target })))
+      .filter((p) => !st.props.has(p.id));
+    for (const p of fresh) await save(p, "SpecWriter");
   }
 
   // prover rounds, with triage sending rewrites back to PROPOSED.
@@ -96,7 +103,10 @@ try {
       }
       await save(await prover(attacking, target, (m) => logger.event("Prover", "retry", m, { property: p.id })), "Prover");
     }
-    for (const p of st.pick("BROKEN").filter((p) => !triaged(p))) await save(await triage(p), "Triage");
+    for (const p of st.pick("BROKEN").filter((p) => !triaged(p))) {
+      const log = (m: string) => logger.event("Triage", "warning", m, { property: p.id });
+      await save(await triage(p, sources.get(p.target) ?? "", checkout, log), "Triage");
+    }
   }
 
   for (const p of st.pick("HELD", "INCONCLUSIVE")) await save(await vacuity(p), "Vacuity");
