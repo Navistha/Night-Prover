@@ -97,8 +97,8 @@ test("no final outcome: the property is unchanged, the reason is logged, and a s
 
 test("REAL_BUG: verdict is saved, survives a restart, and the issue is filed once", async () => {
   const dir = workDir();
-  const bug = await triage(broken, async () => VERDICT, dir);
-  assert.equal(bug.verdict_path, `${dir}/verdicts/${base.id}.json`);
+  const bug = await triage(broken, "", "/checkout", noLog, async () => VERDICT, dir);
+  assert.equal(bug.verdict_path, `${dir}/verdicts/${base.id}_r${broken.round}.json`);
   assert.deepEqual(JSON.parse(readFileSync(insideRepo(bug.verdict_path!), "utf8")), VERDICT);
 
   const file = join(tmp, "state.json");
@@ -142,7 +142,7 @@ test("no SONAR_TOKEN: ship.ts is not called", async () => {
 });
 
 test("UNSURE stays BROKEN without a verdict file, so nothing is filed", async () => {
-  const p = await triage(broken);
+  const p = await triage(broken, "", "/checkout", noLog, async () => ({ verdict: "UNSURE", reason: "can't tell" }), workDir());
   assert.equal(p.state, "BROKEN");
   assert.equal(p.verdict_path, undefined);
   assert.ok(triaged(p));
