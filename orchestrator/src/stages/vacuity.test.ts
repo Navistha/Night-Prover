@@ -5,6 +5,7 @@ import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Property } from "../state/store.js";
 import { WorkerTimeoutError, type Spawn } from "../worker.js";
+import { openLog } from "../log/log.js";
 import { vacuity } from "./vacuity.js";
 
 // Work dirs must be inside the repo; .np-work/ is gitignored.
@@ -58,13 +59,43 @@ test("VACUITY_CHECKED: notes the kill count, and the job follows the contract", 
   assert.equal(job.job_id, "m.f#stays-flat@r2@vacuity");
 });
 
-test("REJECTED: keeps the worker's reason (vacuous or flaky)", async () => {
-  const f = fake({ ...CHECKED, status: "REJECTED", mutants_killed: 0, error: "vacuous: killed 0 of 22 mutants of f" });
-  const p = await vacuity(prop, target, noLog, f.run, workDir());
-  assert.equal(p.state, "REJECTED");
-  assert.equal(p.history.at(-1)?.note, "vacuous: killed 0 of 22 mutants of f");
-  assert.equal(f.jobs.length, 1);
-});
+// Reason code, worker result, history note, log line. None of them is retried.
+const REASONS: [string, object, string, string][] = [
+  [
+    "vacuous",
+    { ...CHECKED, status: "REJECTED", mutants_killed: 0, error: "vacuous: killed 0 of 22 mutants of f" },
+    "vacuous: killed 0 of 22 mutants of f",
+    "Rejected: the property noticed none of the bugs planted in its function (killed 0 of 22 mutants of f)",
+  ],
+  [
+    "flaky",
+    { ...CHECKED, status: "REJECTED", reruns_failed: 2, error: "flaky: failed 2 of 5 reruns on the unmutated code" },
+    "flaky: failed 2 of 5 reruns on the unmutated code",
+    "Rejected: the property does not give the same result every time (failed 2 of 5 reruns on the unmutated code)",
+  ],
+  [
+    "vacuity_unsupported",
+    { ...ERROR, error: "m.py::f is decorated; mutmut does not mutate decorated functions, so vacuity cannot be checked" },
+    "vacuity_unsupported: mutmut cannot plant bugs in m.py::f",
+    "Rejected: could not run the vacuity check on a decorated function (mutmut cannot plant bugs in m.py::f)",
+  ],
+];
+for (const [reason, result, note, line] of REASONS) {
+  test(`REJECTED with reason ${reason}: in the history, the log line and the event`, async () => {
+    const f = fake(result);
+    const p = await vacuity(prop, target, (m) => assert.fail(m), f.run, workDir());
+    assert.equal(p.state, "REJECTED");
+    assert.equal(p.history.at(-1)?.note, note);
+    assert.equal(f.jobs.length, 1);
+
+    const logger = openLog(join(tmp, `log-${reason}`));
+    logger.change("Vacuity", p);
+    assert.ok(readFileSync(join(logger.dir, "run.log"), "utf8").endsWith(`[Vacuity] m.f#stays-flat: ${line}\n`));
+    const event = JSON.parse(readFileSync(join(logger.dir, "events.jsonl"), "utf8"));
+    assert.equal(event.reason, reason);
+    assert.equal(event.note, note);
+  });
+}
 
 test("ERROR then VACUITY_CHECKED: retried once and logged", async () => {
   const f = fake(ERROR, CHECKED);
@@ -79,7 +110,7 @@ test("ERROR twice: REJECTED, never shipped unchecked; a worker timeout counts as
   const f = fake(new WorkerTimeoutError("timed out"), ERROR);
   const p = await vacuity(prop, target, noLog, f.run, workDir());
   assert.equal(p.state, "REJECTED");
-  assert.equal(p.history.at(-1)?.note, "vacuity could not be checked: RuntimeError: mutmut died");
+  assert.equal(p.history.at(-1)?.note, "vacuity_error: RuntimeError: mutmut died");
 });
 
 test("rerunning the same job loads the result file without running the worker", async () => {

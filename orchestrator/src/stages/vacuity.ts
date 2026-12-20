@@ -24,12 +24,16 @@ const lastLine = (s: string | null) => {
   return line.length > 300 ? `${line.slice(0, 297)}...` : line;
 };
 
+// The worker refuses a decorated function with this message, because mutmut does not mutate those.
+const isUnsupported = (r: Result) => r.status === "ERROR" && /is decorated; mutmut does not mutate/.test(r.error ?? "");
+
 const jobId = (p: Property) => `${p.id}@r${p.round}@vacuity`;
 const jobDir = (p: Property, workDir: string) => insideRepo(join(workDir, "vacuity", jobId(p).replace(/[^A-Za-z0-9_.-]/g, "_")));
 
 // Runs workers.vacuity (mutmut on the target function, then 5 reruns). HELD | INCONCLUSIVE -> VACUITY_CHECKED | REJECTED.
 // A finished job is loaded from its result file instead of run again; an ERROR is retried once, then the property
 // is REJECTED, since a property whose vacuity could not be checked must not be shipped.
+// The note of a rejection starts with its reason code: vacuous, flaky, vacuity_unsupported or vacuity_error.
 export async function vacuity(
   p: Property,
   target: Pick<Target, "yaml">,
@@ -58,7 +62,7 @@ export async function vacuity(
   };
 
   let r = await attempt();
-  if (r.status === "ERROR") {
+  if (r.status === "ERROR" && !isUnsupported(r)) {
     log(`${p.id}: the vacuity check hit an error, trying once more - ${lastLine(r.error)}`);
     rmSync(join(dir, "result.json"), { force: true }); // or the helper would load the ERROR again
     r = await attempt();
@@ -66,5 +70,6 @@ export async function vacuity(
   const killed = `killed ${r.mutants_killed} of ${r.mutants_total} planted bugs`;
   if (r.status === "VACUITY_CHECKED") return move(p, "VACUITY_CHECKED", `${killed}; passed 5 reruns`);
   if (r.status === "REJECTED") return move(p, "REJECTED", lastLine(r.error));
-  return move(p, "REJECTED", `vacuity could not be checked: ${lastLine(r.error)}`);
+  if (isUnsupported(r)) return move(p, "REJECTED", `vacuity_unsupported: mutmut cannot plant bugs in ${p.target}`);
+  return move(p, "REJECTED", `vacuity_error: ${lastLine(r.error)}`);
 }
