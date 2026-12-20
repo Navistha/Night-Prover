@@ -41,6 +41,7 @@ export interface Target {
   projectKey: string;
   include: string[];
   exclude: string[];
+  pythonPath: string; // the folder the code is imported from, such as src; "." is the repo root
 }
 
 export interface RankedFunction {
@@ -147,7 +148,13 @@ export function parseTargetYaml(text: string): Target {
       return dropTrailingSlashes(path.replaceAll("\\", "/").replace(/^\.\//, ""));
     });
   };
+  const folder = values.has("python_path") ? text_("python_path") : ".";
+  const pythonPath = folder === "." ? folder : dropTrailingSlashes(folder.replace(/^\.\//, ""));
+  if (pythonPath !== "." && !pythonPath.split("/").every((part) => /^[\w.-]+$/.test(part) && !/^\.+$/.test(part))) {
+    throw new Error(`"python_path" in the target yaml must be a folder inside the repo, like src: ${folder}`);
+  }
   return {
+    pythonPath,
     repo: text_("repo"),
     organization: text_("sonar_organization"),
     projectKey: text_("sonar_project_key"),
@@ -623,13 +630,22 @@ export async function scout(yamlPath: string): Promise<RankedFunction[]> {
   return [...ranked.values()].sort((a, b) => b.score - a.score || (a.target < b.target ? -1 : 1));
 }
 
+/** The name a file under python_path is imported by; undefined if that is just its path with dots. */
+export function importName(path: string, pythonPath: string): string | undefined {
+  if (pythonPath === "." || !path.startsWith(`${pythonPath}/`)) return undefined;
+  return path.slice(pythonPath.length + 1).replace(/(?:\/__init__)?\.py$/, "").replaceAll("/", ".");
+}
+
 /** Runs scout() and returns its functions, in the same order, as input for the Spec Writer. */
 export async function toSpecInputs(yamlPath: string): Promise<SpecInput[]> {
   const ranked = await scout(yamlPath);
-  const cloneDir = clonePath(readTarget(yamlPath).repo); // scout() has just updated it
+  const { repo, pythonPath } = readTarget(yamlPath);
+  const cloneDir = clonePath(repo); // scout() has just updated it
   return ranked.map(({ target }) => {
     const [path, name] = target.split("::");
-    return specInput(path, readFileSync(inside(cloneDir, join(cloneDir, path)), "utf8"), name);
+    const input = specInput(path, readFileSync(inside(cloneDir, join(cloneDir, path)), "utf8"), name);
+    const module = importName(path, pythonPath);
+    return module ? { ...input, module } : input;
   });
 }
 

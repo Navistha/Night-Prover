@@ -1,0 +1,12 @@
+repo: https://github.com/Navistha/humanize
+sonar_organization: navistha
+sonar_project_key: Navistha_humanize
+python_path: src
+include:
+  - src/humanize/number.py
+  - src/humanize/filesize.py
+  - src/humanize/lists.py
+exclude:
+  - src/humanize/time.py
+  - src/humanize/i18n.py
+  - src/humanize/locale/

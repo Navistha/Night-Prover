@@ -16,7 +16,7 @@
 
 import { execFile, execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { delimiter, join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { Verdict } from "../../agents/triage/run.ts";
 import { clean, git, inside, isAllowed, readTarget, syncClone, type Target } from "../sonar/scout.ts";
@@ -238,6 +238,11 @@ export function callsTarget(python: string, check: string, fn: string): boolean 
   return answer === "yes";
 }
 
+/** Where Python finds the target's code in a checkout: the yaml's python_path first, then the repo root. */
+export function importPaths(checkout: string, pythonPath: string): string[] {
+  return [...new Set([join(checkout, pythonPath), checkout])];
+}
+
 /** The environment for running generated code. */
 function pythonEnv(): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {
@@ -253,10 +258,16 @@ function pythonEnv(): NodeJS.ProcessEnv {
   return env;
 }
 
-function runPytest(python: string, worktree: string, testFile: string): Promise<NonNullable<ShipRecord["pytest"]>> {
-  // `-m pytest` runs the venv's own pytest and puts the worktree on sys.path, so the test can import the target.
+export function runPytest(
+  python: string,
+  worktree: string,
+  testFile: string,
+  pythonPath: string,
+): Promise<NonNullable<ShipRecord["pytest"]>> {
+  // `-m pytest` runs the venv's own pytest. PYTHONPATH lets the test import the target.
   const args = ["-m", "pytest", "-q", "--color=no", "-p", "no:cacheprovider", "--rootdir", worktree, testFile];
-  const options = { cwd: worktree, env: pythonEnv(), timeout: PYTEST_TIMEOUT_SECONDS * 1000, maxBuffer: 64 * 1024 * 1024 };
+  const env = { ...pythonEnv(), PYTHONPATH: importPaths(worktree, pythonPath).join(delimiter) };
+  const options = { cwd: worktree, env, timeout: PYTEST_TIMEOUT_SECONDS * 1000, maxBuffer: 64 * 1024 * 1024 };
   return new Promise((done) => {
     execFile(python, args, options, (error, stdout, stderr) => {
       const output = `${stdout}${stderr}`.trim();
@@ -268,10 +279,10 @@ function runPytest(python: string, worktree: string, testFile: string): Promise<
 }
 
 /** Runs the property the way property.schema.json describes, counting examples and the bins they hit. */
-function measureCoverage(python: string, worktree: string, property: Property): Coverage {
+export function measureCoverage(python: string, worktree: string, property: Property, pythonPath: string): Coverage {
   const code = [
     "import json, sys",
-    "sys.path.insert(0, sys.argv[1])",
+    "sys.path[:0] = sys.argv[1:]",
     "prop = json.loads(sys.stdin.buffer.read())",
     "from hypothesis import given, settings",
     "ns = {}",
@@ -292,7 +303,7 @@ function measureCoverage(python: string, worktree: string, property: Property): 
   ].join("\n");
   let output: string;
   try {
-    output = execFileSync(python, ["-I", "-B", "-c", code, worktree], {
+    output = execFileSync(python, ["-I", "-B", "-c", code, ...importPaths(worktree, pythonPath)], {
       cwd: worktree,
       env: pythonEnv(),
       input: JSON.stringify(property),
@@ -394,7 +405,7 @@ export async function writeTest(
   }
 
   record.testFile = testFile;
-  record.pytest = await runPytest(python, worktree, testFile);
+  record.pytest = await runPytest(python, worktree, testFile, target.pythonPath);
   record.status = "tested";
   return finish();
 }
@@ -565,7 +576,7 @@ export async function shipTest(
       if (!worktree || !testFile || !existsSync(worktree)) throw new Error(`The worktree of ${property.id} is gone; nothing to push`);
       const title = `Night Prover: ${property.claim.replace(/\s+/g, " ").trim()}`;
       console.error("Counting examples and bins");
-      record.coverage = measureCoverage(ensureVenv(), worktree, property);
+      record.coverage = measureCoverage(ensureVenv(), worktree, property, target.pythonPath);
       commitTest(worktree, testFile, title);
       console.error(`Pushing ${record.branch} to ${repo}`);
       git(["push", "--quiet", target.repo, `refs/heads/${record.branch}:refs/heads/${record.branch}`], worktree);
@@ -640,10 +651,10 @@ function readVerdict(path: string): BugVerdict {
  * The failing input as Python expressions by argument name. JSON only has lists and objects, so the
  * property's strategy tells which of them have to be a Series, DataFrame, array, tuple or set again.
  */
-function pythonInputs(python: string, clone: string, property: Property, verdict: BugVerdict): [string, string][] {
+function pythonInputs(python: string, clone: string, property: Property, verdict: BugVerdict, pythonPath: string): [string, string][] {
   const code = [
     "import json, sys",
-    "sys.path.insert(0, sys.argv[1])",
+    "sys.path[:0] = sys.argv[1:]",
     "given = json.loads(sys.stdin.buffer.read())",
     "import numpy as np, pandas as pd",
     "from hypothesis import find, settings",
@@ -667,7 +678,7 @@ function pythonInputs(python: string, clone: string, property: Property, verdict
   ].join("\n");
   let output: string;
   try {
-    output = execFileSync(python, ["-I", "-B", "-c", code, clone], {
+    output = execFileSync(python, ["-I", "-B", "-c", code, ...importPaths(clone, pythonPath)], {
       cwd: clone,
       env: pythonEnv(),
       input: JSON.stringify({ strategy: property.strategy, verdict: verdict.json }),
@@ -688,10 +699,16 @@ function pythonBlock(code: string): string {
   return `${fence}python\n${code.trim()}\n${fence}`;
 }
 
-function issueBody(property: Property, verdict: BugVerdict, inputs: [string, string][]): string {
+export function issueBody(
+  property: Pick<Property, "id" | "target" | "check">,
+  verdict: Pick<BugVerdict, "explanation">,
+  inputs: [string, string][],
+  pythonPath: string,
+): string {
   const used = (prefix: string) => inputs.some(([, text]) => text.startsWith(prefix));
   const snippet = [
     "# Run from the root of this repository.",
+    ...(pythonPath === "." ? [] : ["import sys", `sys.path.insert(0, ${JSON.stringify(pythonPath)})`]),
     ...(used("np.") ? ["import numpy as np"] : []),
     ...(used("pd.") ? ["import pandas as pd"] : []),
     property.check.trim(),
@@ -766,11 +783,11 @@ export async function reportBug(
     console.error(`An issue for ${property.id} already exists; skipping`);
   } else {
     const python = ensureVenv();
-    const inputs = pythonInputs(python, resolve(syncClone(target.repo)), property, verdict);
+    const inputs = pythonInputs(python, resolve(syncClone(target.repo)), property, verdict, target.pythonPath);
     // From a file, since a long input would not fit on a Windows command line.
     const bodyPath = inside(WORK_DIR, join(WORK_DIR, "ship", `${slug}.issue.md`));
     mkdirSync(join(WORK_DIR, "ship"), { recursive: true });
-    writeFileSync(bodyPath, issueBody(property, verdict, inputs));
+    writeFileSync(bodyPath, issueBody(property, verdict, inputs, target.pythonPath));
     try {
       const args = ["issue", "create", "--repo", repo, "--title", issueTitle(property), "--body-file", bodyPath];
       const url = gh(args).trim().split(/\r?\n/).pop() ?? "";

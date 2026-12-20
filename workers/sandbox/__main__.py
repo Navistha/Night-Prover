@@ -6,7 +6,7 @@ import argparse
 import importlib
 import json
 
-from workers.sandbox import activate, prepare
+from workers.sandbox import activate, prepare, python_path
 
 
 def main() -> None:
@@ -18,7 +18,7 @@ def main() -> None:
     args = ap.parse_args()
 
     wt, stubs = prepare(args.target, args.work, args.job)
-    activate(wt, stubs)
+    activate(wt, stubs, python_path(args.target))
     imported = {}
     for name in args.imports:
         module = importlib.import_module(name)

@@ -9,7 +9,7 @@ import os
 import re
 import subprocess
 import sys
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 import yaml
 
@@ -85,6 +85,15 @@ def load_target(target_yaml: str | Path) -> dict:
     return yaml.safe_load(Path(inside(target_yaml, TARGETS)).read_text(encoding="utf-8"))
 
 
+def python_path(target_yaml: str | Path) -> str:
+    """The target's `python_path`: the folder its code is imported from, e.g. "src" (default: ".", the repo root)."""
+    text = str(load_target(target_yaml).get("python_path") or ".")
+    path = PurePosixPath(text)
+    if path.is_absolute() or ".." in path.parts or "\\" in text or ":" in text:
+        raise ValueError(f"python_path must be a folder inside the target repo, like src, not {text!r}")
+    return str(path)
+
+
 def clone(repo_url: str, work: Path) -> Path:
     """Clone the target into work/repo the first time; later calls reuse it."""
     repo = work / "repo"
@@ -139,12 +148,14 @@ def prepare(target_yaml: str | Path, work: str | Path, job_id: str) -> tuple[Pat
     return wt, stubs
 
 
-def activate(wt: Path, stubs: Path) -> None:
+def activate(wt: Path, stubs: Path, python_path: str = ".") -> None:
     """Make the worktree importable, with stubs first so they win over any installed copy.
+
+    <wt>/<python_path> comes next, then the worktree root.
 
     Spawned child processes copy the parent's sys.path, so they see the same imports.
     """
-    for p in (str(wt), str(stubs)):
+    for p in (str(wt), str(wt / python_path), str(stubs)):
         if p in sys.path:
             sys.path.remove(p)
         sys.path.insert(0, p)
