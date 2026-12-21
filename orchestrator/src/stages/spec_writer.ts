@@ -7,7 +7,7 @@ import { insideRepo, saveJson } from "../worker.js";
 export type WriteSpecs = (fn: SpecInput, cwd: string) => Promise<unknown[]>;
 
 // contracts/property.schema.json patterns
-const ID = /^[A-Za-z_][A-Za-z0-9_.]*\.[A-Za-z_][A-Za-z0-9_]*#[a-z0-9]+(-[a-z0-9]+)*$/;
+export const ID = /^[A-Za-z_][A-Za-z0-9_.]*\.[A-Za-z_][A-Za-z0-9_]*#[a-z0-9]+(-[a-z0-9]+)*$/;
 const text = (v: unknown) => typeof v === "string" && v.trim() !== "";
 const isBin = (b: any) => text(b?.name) && typeof b?.predicate === "string" && /^[^\n]+$/.test(b.predicate);
 // The parts of a property the model writes, checked against the contract.

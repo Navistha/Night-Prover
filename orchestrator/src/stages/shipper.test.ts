@@ -1,6 +1,6 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { move, openState, type Property } from "../state/store.js";
 import { PlanLimitError } from "../tirion.js";
@@ -77,10 +77,10 @@ test("refused before a PR: REJECTED with the real reason", async () => {
   }
 });
 
-test("no final outcome: the property is unchanged, the reason is logged, and a saved record is not retried", async () => {
+test("no final outcome: the property is unchanged, the reason is logged, and only a failure that published nothing is retried", async () => {
   const cases: [object | undefined, number | Error, RegExp, number][] = [
     [{ status: "INCONCLUSIVE", reason: "no gate result", pr: PR }, 1, /INCONCLUSIVE, no gate result.*pull\/7/, 1],
-    [{ status: "failed", reason: "Tirion: exit 1" }, 1, /failed, Tirion: exit 1/, 1],
+    [{ status: "failed", reason: "Tirion: exit 1" }, 1, /failed, Tirion: exit 1.*tried again on the next run/, 2],
     [{ status: "tested", pytest: { result: "error", summary: "" } }, 1, /pytest error/, 1],
     [undefined, 1, /without a result \(exit code 1\)/, 2], // nothing was saved, so the next run tries again
     [undefined, new WorkerTimeoutError("t"), /timed out after 75 minutes/, 2],
@@ -93,6 +93,40 @@ test("no final outcome: the property is unchanged, the reason is logged, and a s
     assert.match(logged[0], message);
     assert.equal(logged.length, 2);
     assert.equal(f.calls.length, calls);
+  }
+});
+
+test("a saved failure without a PR is deleted and retried once in the same call", async () => {
+  const dir = workDir();
+  const path = insideRepo(`${dir}/ship/pkg-m-f-stays-flat.json`);
+  const failed = fake(dir, { status: "failed", reason: "Tirion: exit 1" }, 1);
+  await shipper(checked, target, () => {}, failed.run, dir);
+  assert.equal(failed.calls.length, 1); // a new failure is not retried in its own call
+
+  // Without a token nothing can be shipped, so the old record is kept.
+  delete process.env.SONAR_TOKEN;
+  await shipper(checked, target, () => {}, failed.run, dir);
+  process.env.SONAR_TOKEN = "fake";
+  assert.equal(failed.calls.length, 1);
+  assert.ok(existsSync(path));
+
+  const f = fake(dir, { status: "SHIPPED", pr: PR });
+  const run: Spawn = (...args) => {
+    assert.ok(!existsSync(path), "the old record is gone before ship.ts runs");
+    return f.run(...args);
+  };
+  assert.equal((await shipper(checked, target, noLog, run, dir)).state, "SHIPPED");
+  assert.equal(f.calls.length, 1);
+});
+
+test("a saved failure with a PR or an issue is not retried", async () => {
+  for (const published of [{ pr: PR }, { issue: ISSUE }]) {
+    const dir = workDir();
+    const f = fake(dir, { status: "failed", reason: "boom", ...published }, 1);
+    const logged: string[] = [];
+    for (let i = 0; i < 2; i++) assert.equal(await shipper(checked, target, (m) => logged.push(m), f.run, dir), checked);
+    assert.equal(f.calls.length, 1);
+    assert.match(logged[1], /not retried automatically/);
   }
 });
 
