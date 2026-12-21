@@ -1,0 +1,806 @@
+2026-12-20 22:45:22 [Pipeline] Run started on target quant-assistant (https://github.com/Navistha/quant-assistant). 0 properties saved from earlier runs.
+2026-12-20 22:45:22 [Pipeline] Deadline 2026-12-21 05:45:22. Deeper rounds may start until 2026-12-21 05:00:22.
+2026-12-20 22:45:22 [Pipeline] Run crashed: Set the SONAR_TOKEN environment variable first. All finished work is saved; run the same command again to resume.
+2026-12-20 22:45:50 [Pipeline] Run started on target quant-assistant (https://github.com/Navistha/quant-assistant). 0 properties saved from earlier runs.
+2026-12-20 22:45:50 [Pipeline] Deadline 2026-12-21 05:45:50. Deeper rounds may start until 2026-12-21 05:00:50.
+2026-12-20 22:45:50 [Pipeline] Run crashed: Set the SONAR_TOKEN environment variable first. All finished work is saved; run the same command again to resume.
+2026-12-20 22:46:48 [Pipeline] Run started on target quant-assistant (https://github.com/Navistha/quant-assistant). 0 properties saved from earlier runs.
+2026-12-20 22:46:48 [Pipeline] Deadline 2026-12-21 05:46:48. Deeper rounds may start until 2026-12-21 05:01:48.
+2026-12-20 22:46:51 [Scout] Found 17 functions to check: paper_trading/simulator.py::run_paper_trading, rag/ingest.py::chunk_text, strategy/risk.py::apply_stop_loss, paper_trading/simulator.py::SimulatedBroker.submit_order, strategy/backtest.py::run_backtest, paper_trading/simulator.py::SimulatedBroker.portfolio_value, strategy/signals.py::get_signal, strategy/backtest.py::plot_equity_curve, strategy/backtest.py::print_report, strategy/risk.py::apply_position_limits, strategy/risk.py::check_kill_switch, strategy/risk.py::size_position, strategy/risk.py::volatility_target_weight, strategy/signals.py::dual_moving_average_signal, strategy/signals.py::mean_reversion_signal, strategy/signals.py::momentum_signal, strategy/signals.py::register
+2026-12-20 22:50:42 [SpecWriter] paper_trading.simulator.run_paper_trading#index-is-sorted-common-dates: proposed: "The returned frame has exactly one 'equity' column, one row per date that every ticker has, in ascending order even when input rows are reversed, and every equity value is finite."
+2026-12-20 22:50:42 [SpecWriter] paper_trading.simulator.run_paper_trading#no-lookahead: proposed: "Changing prices and raw signals from date k on, date k included, never changes any equity value before date k."
+2026-12-20 22:50:42 [SpecWriter] paper_trading.simulator.run_paper_trading#kill-switch-latches-flat: proposed: "Once the kill switch fires it never fires again, equity stays frozen at its halt-date value on every later date, and no fill is logged after the halt date."
+2026-12-20 22:50:42 [SpecWriter] paper_trading.simulator.run_paper_trading#kill-switch-not-before-sixth-date: proposed: "The kill switch never fires on any of the first five common dates, even after a deep early crash, and never fires at all when there are five dates or fewer."
+2026-12-20 22:50:42 [SpecWriter] paper_trading.simulator.run_paper_trading#constant-prices-no-gain: proposed: "When every ticker's price never changes, equity never rises above initial_capital and never goes up from one date to the next, however the signal trades."
+2026-12-20 22:52:46 [SpecWriter] rag.ingest.chunk_text#terminates-for-any-sizes: proposed: "chunk_text returns a list for every text and every non-negative size and overlap, since the code rejects none of them, including size 0 and overlap greater than or equal to size."
+2026-12-20 22:52:46 [SpecWriter] rag.ingest.chunk_text#chunks-respect-size-cap: proposed: "When size is at least 1 and 0 <= overlap < size, no chunk is longer than size characters."
+2026-12-20 22:52:46 [SpecWriter] rag.ingest.chunk_text#no-text-dropped: proposed: "When size is at least 1 and 0 <= overlap < size, every non-whitespace character of text lies inside some chunk, so no content falls into a gap between windows."
+2026-12-20 22:52:46 [SpecWriter] rag.ingest.chunk_text#chunks-are-clean-substrings: proposed: "Every chunk is a contiguous substring of text, and when text is longer than size every chunk is non-empty with no leading or trailing whitespace."
+2026-12-20 22:52:46 [SpecWriter] rag.ingest.chunk_text#first-and-last-content-kept: proposed: "When size is at least 1 and 0 <= overlap < size, the stripped text starts with the first non-blank chunk and ends with the last non-blank chunk, and there is no non-blank chunk exactly when the text is blank."
+2026-12-20 22:54:39 [SpecWriter] strategy.risk.apply_stop_loss#only-keeps-or-zeroes: proposed: "The result has the same length and index as positions, every value is either the original position or 0.0, and the input positions series is not changed."
+2026-12-20 22:54:39 [SpecWriter] strategy.risk.apply_stop_loss#zeroed-only-after-real-drawdown: proposed: "A nonzero position is zeroed at bar i only if, during the same unbroken same-sign position, the price at i has moved against the position by more than stop_loss_pct from the price at some bar at or before i."
+2026-12-20 22:54:39 [SpecWriter] strategy.risk.apply_stop_loss#fires-on-first-breach: proposed: "Within each unbroken same-sign position, by the first bar where the price has moved against the position by clearly more than stop_loss_pct from its entry price, the position has been zeroed at that bar or earlier."
+2026-12-20 22:54:39 [SpecWriter] strategy.risk.apply_stop_loss#stop-latches-until-position-changes: proposed: "Once the stop zeroes a position, the output stays zero for every later bar of the same unbroken same-sign input position, and the first bar of a new position (after going flat or flipping side) is never zeroed."
+2026-12-20 22:54:39 [SpecWriter] strategy.risk.apply_stop_loss#no-lookahead: proposed: "Replacing the prices and positions from bar k on, bar k included, never changes any output before bar k."
+2026-12-20 22:55:44 [SpecWriter] paper_trading.simulator.SimulatedBroker.submit_order#position-value-hits-target: proposed: "After the order, the ticker's holding times price equals target_weight times equity when price is positive, the holding is zero when price is zero or negative, and no other ticker's holding changes."
+2026-12-20 22:55:44 [SpecWriter] paper_trading.simulator.SimulatedBroker.submit_order#value-conserved-at-fill-price: proposed: "An instant fill with no slippage conserves value: cash plus the ticker's holding times price is the same before and after the order."
+2026-12-20 22:55:44 [SpecWriter] paper_trading.simulator.SimulatedBroker.submit_order#fill-log-consistent: proposed: "Each order appends exactly one fill record whose shares_delta equals the change in holdings, whose action matches that change's sign, and whose cash_after, date, ticker, price and target_weight match the order and the broker's new state."
+2026-12-20 22:55:44 [SpecWriter] paper_trading.simulator.SimulatedBroker.submit_order#repeat-order-is-hold: proposed: "Submitting the same order twice in a row leaves holdings and cash unchanged on the second call and logs it as a hold with zero shares_delta."
+2026-12-20 22:55:44 [SpecWriter] paper_trading.simulator.SimulatedBroker.submit_order#weight-sign-mirror: proposed: "Starting with no position in the ticker, negating target_weight negates the resulting holding, swaps buy and sell (hold stays hold), and moves cash by the same amount in the opposite direction."
+2026-12-20 22:58:01 [SpecWriter] strategy.backtest.run_backtest#no-lookahead-on-data: proposed: "Changing prices and signal values from position k on never changes any position, strategy return or equity value before position k."
+2026-12-20 22:58:01 [SpecWriter] strategy.backtest.run_backtest#signal-acts-next-day: proposed: "Changing the signal at position k and after, with prices kept the same, never changes any position, return or equity value at positions up to and including k, because a signal only takes effect the next day."
+2026-12-20 22:58:01 [SpecWriter] strategy.backtest.run_backtest#higher-cost-never-helps: proposed: "Raising transaction_cost_bps never raises any daily strategy return or equity value, and leaves the trade count unchanged."
+2026-12-20 22:58:01 [SpecWriter] strategy.backtest.run_backtest#result-shapes-and-bounds: proposed: "The equity, return and position series keep the input's length and index, positions stay within [-1, 1], there is no trade on the first day so n_trades is at most len(df) - 1, win_rate is in [0, 1] and max_drawdown is in [-1, 0]."
+2026-12-20 22:58:01 [SpecWriter] strategy.backtest.run_backtest#mirror-signal: proposed: "Negating the signal keeps the trade count the same and never makes the two daily returns sum above zero, and with zero cost it negates every daily return exactly."
+2026-12-20 22:58:01 [SpecWriter] strategy.backtest.run_backtest#flat-price-never-profits: proposed: "When the close never changes, every daily return is at most zero, equity never rises and stays at or below 1, sharpe and cagr are at most zero, and with zero cost the equity stays exactly 1."
+2026-12-20 22:59:16 [SpecWriter] paper_trading.simulator.SimulatedBroker.portfolio_value#no-holdings-equals-cash: proposed: "A broker with no holdings is worth exactly its cash, whatever prices are given."
+2026-12-20 22:59:16 [SpecWriter] paper_trading.simulator.SimulatedBroker.portfolio_value#unpriced-worth-zero-extra-prices-ignored: proposed: "A held ticker with no price counts as price 0.0, and prices for tickers not held never change the value."
+2026-12-20 22:59:16 [SpecWriter] paper_trading.simulator.SimulatedBroker.portfolio_value#price-change-scales-by-shares: proposed: "Changing the price of one held ticker by some amount changes the value by that ticker's shares times the amount, within float tolerance."
+2026-12-20 22:59:16 [SpecWriter] paper_trading.simulator.SimulatedBroker.portfolio_value#cash-shift-passes-through: proposed: "With the same holdings and prices, raising or lowering cash by d changes the value by d, within float tolerance."
+2026-12-20 22:59:16 [SpecWriter] paper_trading.simulator.SimulatedBroker.portfolio_value#read-only-and-repeatable: proposed: "portfolio_value changes neither the broker's cash and holdings nor the prices dict, and calling it twice gives the same value."
+2026-12-20 22:59:16 [SpecWriter] paper_trading.simulator.SimulatedBroker.portfolio_value#holdings-order-irrelevant: proposed: "Reversing the insertion order of the holdings dict leaves the value unchanged, within float tolerance."
+2026-12-20 23:00:14 [SpecWriter] strategy.signals.get_signal#unknown-name-raises-valueerror: proposed: "For any name that is not registered, get_signal raises ValueError, and the message contains the requested name and every registered name."
+2026-12-20 23:00:14 [SpecWriter] strategy.signals.get_signal#known-name-returns-stable-callable: proposed: "For every registered name, get_signal returns a callable without raising, and calling it again with the same name returns the identical object."
+2026-12-20 23:00:14 [SpecWriter] strategy.signals.get_signal#exact-match-no-normalisation: proposed: "Lookup is an exact key match: a case-changed, padded or otherwise altered version of a registered name that is not itself registered raises ValueError."
+2026-12-20 23:00:14 [SpecWriter] strategy.signals.get_signal#lookups-have-no-side-effects: proposed: "Any sequence of get_signal calls, successful or failing, leaves the set of registered names and the object returned for each registered name unchanged."
+2026-12-20 23:01:17 [SpecWriter] strategy.backtest.plot_equity_curve#path-in-output-dir-and-named-by-inputs: proposed: "The returned path is a .png file directly inside OUTPUT_DIR whose name starts with the ticker and contains the signal name, and the file exists after the call."
+2026-12-20 23:01:17 [SpecWriter] strategy.backtest.plot_equity_curve#writes-fresh-png: proposed: "For any non-empty finite equity curve, including one point, a constant, negative values or a date index, the call writes a non-empty PNG file at the returned path, even when that file did not exist before."
+2026-12-20 23:01:17 [SpecWriter] strategy.backtest.plot_equity_curve#does-not-mutate-equity-curve: proposed: "Plotting leaves result.equity_curve unchanged: same values, index, dtype and name."
+2026-12-20 23:01:17 [SpecWriter] strategy.backtest.plot_equity_curve#closes-its-figure: proposed: "Each call closes the figure it creates, so the number of open matplotlib figures is the same before and after the call."
+2026-12-20 23:02:36 [SpecWriter] strategy.backtest.print_report#returns-none-fixed-line-layout: proposed: "print_report returns None and prints a blank line, then a header, then exactly five lines in this order: CAGR, Sharpe ratio, Max drawdown, Win rate and # of trades, each ending with a newline."
+2026-12-20 23:02:36 [SpecWriter] strategy.backtest.print_report#header-names-ticker-then-signal: proposed: "The output starts with a newline and then a header holding the ticker and signal name exactly as given, ticker first, for any text, including empty, non-ASCII and multi-line text."
+2026-12-20 23:02:36 [SpecWriter] strategy.backtest.print_report#percent-fields-round-to-value: proposed: "The CAGR, Max drawdown and Win rate lines each show their value as a percentage ending in '%' that, divided by 100, is within half a basis point of the value, with the sign kept."
+2026-12-20 23:02:36 [SpecWriter] strategy.backtest.print_report#sharpe-shown-to-two-decimals: proposed: "The Sharpe ratio line shows a plain number, not a percentage, within 0.005 of result.sharpe, with the sign kept."
+2026-12-20 23:02:36 [SpecWriter] strategy.backtest.print_report#trade-count-printed-exactly: proposed: "The '# of trades' line shows result.n_trades as an exact integer, with no rounding, scaling or percent sign, including zero, negative and large counts."
+2026-12-20 23:03:37 [SpecWriter] strategy.risk.apply_position_limits#output-within-cap: proposed: "Every output weight lies in [-max_position_weight, max_position_weight], and the result keeps the input's length and index labels in the same order."
+2026-12-20 23:03:37 [SpecWriter] strategy.risk.apply_position_limits#inside-unchanged-outside-on-bound: proposed: "A weight already inside the band [-cap, cap] comes back unchanged, and a weight outside it comes back exactly equal to the nearer bound, cap or -cap."
+2026-12-20 23:03:37 [SpecWriter] strategy.risk.apply_position_limits#sign-symmetry: proposed: "Negating every input weight negates every output weight, so long and short positions get the same limit."
+2026-12-20 23:03:37 [SpecWriter] strategy.risk.apply_position_limits#tightening-composes: proposed: "Applying the limit with a larger cap and then with a smaller cap gives the same result as applying only the smaller cap, and applying the same cap twice changes nothing."
+2026-12-20 23:03:37 [SpecWriter] strategy.risk.apply_position_limits#input-not-mutated: proposed: "Calling the function leaves the input weight Series' values and index unchanged, even when some weights are clipped."
+2026-12-20 23:04:41 [SpecWriter] strategy.risk.check_kill_switch#breach-latches-after-appending: proposed: "If the kill switch fires on an equity curve, it still fires after any further equity values are appended, and the result is always a plain bool."
+2026-12-20 23:04:41 [SpecWriter] strategy.risk.check_kill_switch#tighter-limit-fires-at-least-as-often: proposed: "For the same equity curve, if the kill switch fires with a larger max_portfolio_drawdown it also fires with any smaller one."
+2026-12-20 23:04:41 [SpecWriter] strategy.risk.check_kill_switch#non-decreasing-curve-never-fires: proposed: "A positive equity curve that never goes down has no drawdown, so it never fires for any max_portfolio_drawdown of zero or more."
+2026-12-20 23:04:42 [SpecWriter] strategy.risk.check_kill_switch#clear-breach-is-detected: proposed: "If some equity value lies clearly below (1 - max_portfolio_drawdown) times an earlier peak, the kill switch fires, whatever comes before or after."
+2026-12-20 23:04:42 [SpecWriter] strategy.risk.check_kill_switch#power-of-two-scale-invariant: proposed: "Multiplying every equity value by a power of two does not change whether the kill switch fires, because drawdown is relative to the running peak."
+2026-12-20 23:06:03 [SpecWriter] strategy.risk.size_position#preserves-index: proposed: "size_position returns a pandas Series with exactly the same index and length as the raw signal and price it is given, empty input included."
+2026-12-20 23:06:03 [SpecWriter] strategy.risk.size_position#finite-output: proposed: "For positive prices and finite signals, every position size_position returns is a finite number (no NaN or infinity), including when the price never moves and volatility is zero."
+2026-12-20 23:06:03 [SpecWriter] strategy.risk.size_position#respects-position-cap: proposed: "Every non-NaN position returned has absolute value at most limits.max_position_weight, even after the stop-loss step and for any cap from 0 up."
+2026-12-20 23:06:03 [SpecWriter] strategy.risk.size_position#never-flips-signal-direction: proposed: "No position points the opposite way from its raw signal, and a zero raw signal always gives a zero position (NaN positions are skipped)."
+2026-12-20 23:06:03 [SpecWriter] strategy.risk.size_position#no-lookahead: proposed: "Changing price and raw signal from position k onward, position k itself included, never changes any position before k."
+2026-12-20 23:06:03 [SpecWriter] strategy.risk.size_position#price-scale-invariant: proposed: "Multiplying every price by the same positive power of two leaves all positions unchanged, because the pipeline only works with percentage returns and a percentage stop."
+2026-12-20 23:08:15 [SpecWriter] strategy.risk.volatility_target_weight#capped-at-one-no-nan-same-index: proposed: "The output has the input's index, contains no NaN, never exceeds 1.0, and is never negative when target_annual_vol is non-negative."
+2026-12-20 23:08:15 [SpecWriter] strategy.risk.volatility_target_weight#no-lookahead: proposed: "Changing returns from position k on, including position k itself, never changes any weight before position k."
+2026-12-20 23:08:15 [SpecWriter] strategy.risk.volatility_target_weight#zero-when-vol-undefined-or-flat: proposed: "Every position before the first full lookback window, and every position whose lookback window holds identical returns (zero realized vol), gets weight exactly 0."
+2026-12-20 23:08:15 [SpecWriter] strategy.risk.volatility_target_weight#monotone-in-target-vol: proposed: "For non-negative targets, a larger target_annual_vol never gives a smaller weight at any position."
+2026-12-20 23:08:16 [SpecWriter] strategy.risk.volatility_target_weight#higher-vol-smaller-weight: proposed: "Multiplying every return by a factor above 1 (raising realized vol) never increases any weight, keeps zero weights at zero, and divides any uncapped positive weight by that factor."
+2026-12-20 23:08:16 [SpecWriter] strategy.risk.volatility_target_weight#sign-flip-invariant: proposed: "Negating every return leaves every weight unchanged, because realized vol does not depend on the sign of returns."
+2026-12-20 23:09:17 [SpecWriter] strategy.signals.dual_moving_average_signal#shape-and-values: proposed: "The result has the same index as the input frame, contains no NaN, and every value is -1, 0 or 1, for any window sizes including ones longer than the data."
+2026-12-20 23:09:17 [SpecWriter] strategy.signals.dual_moving_average_signal#flat-during-warmup: proposed: "Before the longer of the two windows has filled (the first max(fast, slow) - 1 rows) the position is always 0."
+2026-12-20 23:09:17 [SpecWriter] strategy.signals.dual_moving_average_signal#no-lookahead: proposed: "Changing the closes from position k on, including position k itself, never changes any position before k."
+2026-12-20 23:09:17 [SpecWriter] strategy.signals.dual_moving_average_signal#swap-windows-negates: proposed: "Swapping the fast and slow windows negates every position, so equal windows always give 0."
+2026-12-20 23:09:17 [SpecWriter] strategy.signals.dual_moving_average_signal#mirror-prices-negates: proposed: "Negating every close negates every position."
+2026-12-20 23:09:17 [SpecWriter] strategy.signals.dual_moving_average_signal#trend-direction: proposed: "With fast < slow, a strictly rising close series is long (+1) and a strictly falling one is short (-1) at every row from slow - 1 on, because the fast MA is above or below the slow MA there."
+2026-12-20 23:10:58 [SpecWriter] strategy.signals.mean_reversion_signal#positions-are-valid-and-aligned: proposed: "The result is a pandas Series on exactly the same index as df, and every value is -1.0, 0.0 or 1.0 with no NaN left over, for any window and any finite z_entry."
+2026-12-20 23:10:58 [SpecWriter] strategy.signals.mean_reversion_signal#flat-during-warmup: proposed: "The first window-1 positions are always 0, because no full rolling window exists yet, and with window 1 every position is 0, because the sample std of one price is undefined."
+2026-12-20 23:10:58 [SpecWriter] strategy.signals.mean_reversion_signal#no-lookahead: proposed: "Changing Close from position k on, position k included, never changes any position before k."
+2026-12-20 23:10:58 [SpecWriter] strategy.signals.mean_reversion_signal#mirror-prices-mirror-positions: proposed: "For any non-negative z_entry, negating every Close negates every position, so long and short swap and flat stays flat."
+2026-12-20 23:10:58 [SpecWriter] strategy.signals.mean_reversion_signal#fades-side-of-trailing-mean: proposed: "With z_entry >= 0, a short (-1) only appears when Close is strictly above the mean of its trailing window, a long (+1) only when strictly below, and a Close exactly equal to its trailing mean is always flat."
+2026-12-20 23:10:58 [SpecWriter] strategy.signals.mean_reversion_signal#higher-threshold-only-removes-positions: proposed: "For non-negative thresholds lo <= hi, every nonzero position at z_entry=hi also appears with the same sign at z_entry=lo, so raising the threshold never adds or flips a position."
+2026-12-20 23:12:09 [SpecWriter] strategy.signals.momentum_signal#values-in-range-same-index: proposed: "The result is a Series with the same index as df, and every value is exactly -1.0, 0.0 or 1.0, never NaN, even when prices are zero or negative."
+2026-12-20 23:12:09 [SpecWriter] strategy.signals.momentum_signal#flat-during-warmup: proposed: "For any threshold, the first min(lookback, len(df)) positions are 0 because there is not yet a full lookback window of history."
+2026-12-20 23:12:10 [SpecWriter] strategy.signals.momentum_signal#no-lookahead: proposed: "Changing Close prices from position k on, including position k itself, never changes any position before k."
+2026-12-20 23:12:10 [SpecWriter] strategy.signals.momentum_signal#sign-of-trailing-return: proposed: "With threshold 0 and positive prices, once there is a full lookback window the position is 1 when Close went up over the lookback days, -1 when it went down, and 0 when it is unchanged."
+2026-12-20 23:12:10 [SpecWriter] strategy.signals.momentum_signal#monotone-in-threshold: proposed: "Raising the threshold never makes any position larger: for t1 <= t2 the position with t1 is at least the position with t2 at every date."
+2026-12-20 23:12:10 [SpecWriter] strategy.signals.momentum_signal#scale-invariant: proposed: "Multiplying every Close price by the same positive power of two leaves every position unchanged, because the signal depends only on returns."
+2026-12-20 23:13:05 [SpecWriter] strategy.signals.register#returns-same-object: proposed: "Applying the decorator from register(name) to any object returns that exact object, not a copy or wrapper."
+2026-12-20 23:13:05 [SpecWriter] strategy.signals.register#stored-under-exact-name: proposed: "After decorating, SIGNAL_REGISTRY maps the exact given name, with no stripping or case change, to the decorated object itself."
+2026-12-20 23:13:05 [SpecWriter] strategy.signals.register#other-entries-untouched: proposed: "Registering under a name adds only that key: every other registry entry, including one registered just before, keeps the same object, and no other keys appear."
+2026-12-20 23:13:05 [SpecWriter] strategy.signals.register#last-registration-wins: proposed: "Registering a second object under a name that is already registered replaces the entry with the second object and does not change how many entries there are."
+2026-12-20 23:13:05 [SpecWriter] strategy.signals.register#deferred-binding-keeps-own-name: proposed: "Calling register(name) by itself leaves the registry unchanged, and the decorator it returns later registers under its own name, even when another decorator was created in between."
+2026-12-20 23:13:05 [Prover] paper_trading.simulator.run_paper_trading#index-is-sorted-common-dates round 1: attack started - Hypothesis is trying to break it with up to 2,000 inputs
+2026-12-20 23:13:20 [Prover] paper_trading.simulator.run_paper_trading#index-is-sorted-common-dates round 1: held - no counterexample in 2,444 inputs; covered 5 of 5 input categories
+2026-12-20 23:13:20 [Prover] paper_trading.simulator.run_paper_trading#no-lookahead round 1: attack started - Hypothesis is trying to break it with up to 2,000 inputs
+2026-12-20 23:13:41 [Prover] paper_trading.simulator.run_paper_trading#no-lookahead round 1: held - no counterexample in 2,000 inputs; covered 5 of 5 input categories
+2026-12-20 23:13:41 [Prover] paper_trading.simulator.run_paper_trading#kill-switch-latches-flat round 1: attack started - Hypothesis is trying to break it with up to 2,000 inputs
+2026-12-20 23:13:56 [Prover] paper_trading.simulator.run_paper_trading#kill-switch-latches-flat round 1: held - no counterexample in 2,000 inputs; covered 5 of 5 input categories
+2026-12-20 23:13:56 [Prover] paper_trading.simulator.run_paper_trading#kill-switch-not-before-sixth-date round 1: attack started - Hypothesis is trying to break it with up to 2,000 inputs
+2026-12-20 23:14:08 [Prover] paper_trading.simulator.run_paper_trading#kill-switch-not-before-sixth-date round 1: held - no counterexample in 2,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:14:08 [Prover] paper_trading.simulator.run_paper_trading#constant-prices-no-gain round 1: attack started - Hypothesis is trying to break it with up to 2,000 inputs
+2026-12-20 23:14:20 [Prover] paper_trading.simulator.run_paper_trading#constant-prices-no-gain round 1: held - no counterexample in 2,000 inputs; covered 5 of 5 input categories
+2026-12-20 23:14:20 [Prover] rag.ingest.chunk_text#terminates-for-any-sizes round 1: attack started - Hypothesis is trying to break it with up to 2,000 inputs
+2026-12-20 23:14:21 [Prover] rag.ingest.chunk_text#terminates-for-any-sizes round 1: broken (counterexample found) - after 44 inputs, fails on {'text': 'a', 'size': 0, 'overlap': 0} with AssertionError: chunk_text did not return (over 50000 lines) for text='a', size=0, overlap=0
+2026-12-20 23:14:21 [Prover] rag.ingest.chunk_text#chunks-respect-size-cap round 1: attack started - Hypothesis is trying to break it with up to 2,000 inputs
+2026-12-20 23:14:25 [Prover] rag.ingest.chunk_text#chunks-respect-size-cap round 1: held - no counterexample in 7,118 inputs; covered 5 of 5 input categories
+2026-12-20 23:14:25 [Prover] rag.ingest.chunk_text#no-text-dropped round 1: attack started - Hypothesis is trying to break it with up to 2,000 inputs
+2026-12-20 23:14:29 [Prover] rag.ingest.chunk_text#no-text-dropped round 1: held - no counterexample in 4,853 inputs; covered 5 of 5 input categories
+2026-12-20 23:14:29 [Prover] rag.ingest.chunk_text#chunks-are-clean-substrings round 1: attack started - Hypothesis is trying to break it with up to 2,000 inputs
+2026-12-20 23:14:33 [Prover] rag.ingest.chunk_text#chunks-are-clean-substrings round 1: held - no counterexample in 6,973 inputs; covered 4 of 4 input categories
+2026-12-20 23:14:33 [Prover] rag.ingest.chunk_text#first-and-last-content-kept round 1: attack started - Hypothesis is trying to break it with up to 2,000 inputs
+2026-12-20 23:14:36 [Prover] rag.ingest.chunk_text#first-and-last-content-kept round 1: held - no counterexample in 7,132 inputs; covered 5 of 5 input categories
+2026-12-20 23:14:36 [Prover] strategy.risk.apply_stop_loss#only-keeps-or-zeroes round 1: attack started - Hypothesis is trying to break it with up to 2,000 inputs
+2026-12-20 23:14:40 [Prover] strategy.risk.apply_stop_loss#only-keeps-or-zeroes round 1: held - no counterexample in 2,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:14:40 [Prover] strategy.risk.apply_stop_loss#zeroed-only-after-real-drawdown round 1: attack started - Hypothesis is trying to break it with up to 2,000 inputs
+2026-12-20 23:14:44 [Prover] strategy.risk.apply_stop_loss#zeroed-only-after-real-drawdown round 1: held - no counterexample in 2,000 inputs; covered 5 of 5 input categories
+2026-12-20 23:14:44 [Prover] strategy.risk.apply_stop_loss#fires-on-first-breach round 1: attack started - Hypothesis is trying to break it with up to 2,000 inputs
+2026-12-20 23:14:48 [Prover] strategy.risk.apply_stop_loss#fires-on-first-breach round 1: held - no counterexample in 2,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:14:48 [Prover] strategy.risk.apply_stop_loss#stop-latches-until-position-changes round 1: attack started - Hypothesis is trying to break it with up to 2,000 inputs
+2026-12-20 23:14:50 [Prover] strategy.risk.apply_stop_loss#stop-latches-until-position-changes round 1: broken (counterexample found) - after 211 inputs, fails on {'rows': [(1.0, -2.0), (50.0, -2.0), (50.0, -2.0)], 'stop_loss_pct': 0.0} with AssertionError: ([(1.0, -2.0), (50.0, -2.0), (50.0, -2.0)], 0.0, 0, 3, 1, [-2.0, 0.0, -2.0])
+2026-12-20 23:14:50 [Prover] strategy.risk.apply_stop_loss#no-lookahead round 1: attack started - Hypothesis is trying to break it with up to 2,000 inputs
+2026-12-20 23:14:55 [Prover] strategy.risk.apply_stop_loss#no-lookahead round 1: held - no counterexample in 2,000 inputs; covered 5 of 5 input categories
+2026-12-20 23:14:55 [Prover] paper_trading.simulator.SimulatedBroker.submit_order#position-value-hits-target round 1: attack started - Hypothesis is trying to break it with up to 2,000 inputs
+2026-12-20 23:14:57 [Prover] paper_trading.simulator.SimulatedBroker.submit_order#position-value-hits-target round 1: held - no counterexample in 2,000 inputs; covered 5 of 5 input categories
+2026-12-20 23:14:57 [Prover] paper_trading.simulator.SimulatedBroker.submit_order#value-conserved-at-fill-price round 1: attack started - Hypothesis is trying to break it with up to 2,000 inputs
+2026-12-20 23:14:59 [Prover] paper_trading.simulator.SimulatedBroker.submit_order#value-conserved-at-fill-price round 1: held - no counterexample in 2,000 inputs; covered 5 of 5 input categories
+2026-12-20 23:14:59 [Prover] paper_trading.simulator.SimulatedBroker.submit_order#fill-log-consistent round 1: attack started - Hypothesis is trying to break it with up to 2,000 inputs
+2026-12-20 23:15:02 [Prover] paper_trading.simulator.SimulatedBroker.submit_order#fill-log-consistent round 1: held - no counterexample in 2,000 inputs; covered 5 of 5 input categories
+2026-12-20 23:15:02 [Prover] paper_trading.simulator.SimulatedBroker.submit_order#repeat-order-is-hold round 1: attack started - Hypothesis is trying to break it with up to 2,000 inputs
+2026-12-20 23:15:04 [Prover] paper_trading.simulator.SimulatedBroker.submit_order#repeat-order-is-hold round 1: held - no counterexample in 2,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:15:04 [Prover] paper_trading.simulator.SimulatedBroker.submit_order#weight-sign-mirror round 1: attack started - Hypothesis is trying to break it with up to 2,000 inputs
+2026-12-20 23:15:07 [Prover] paper_trading.simulator.SimulatedBroker.submit_order#weight-sign-mirror round 1: held - no counterexample in 2,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:15:07 [Prover] strategy.backtest.run_backtest#no-lookahead-on-data round 1: attack started - Hypothesis is trying to break it with up to 2,000 inputs
+2026-12-20 23:15:14 [Prover] strategy.backtest.run_backtest#no-lookahead-on-data round 1: held - no counterexample in 2,000 inputs; covered 5 of 5 input categories
+2026-12-20 23:15:14 [Prover] strategy.backtest.run_backtest#signal-acts-next-day round 1: attack started - Hypothesis is trying to break it with up to 2,000 inputs
+2026-12-20 23:15:21 [Prover] strategy.backtest.run_backtest#signal-acts-next-day round 1: held - no counterexample in 2,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:15:21 [Prover] strategy.backtest.run_backtest#higher-cost-never-helps round 1: attack started - Hypothesis is trying to break it with up to 2,000 inputs
+2026-12-20 23:15:29 [Prover] strategy.backtest.run_backtest#higher-cost-never-helps round 1: held - no counterexample in 2,000 inputs; covered 4 of 5 input categories (never hit: full-reversal)
+2026-12-20 23:15:29 [Prover] strategy.backtest.run_backtest#result-shapes-and-bounds round 1: attack started - Hypothesis is trying to break it with up to 2,000 inputs
+2026-12-20 23:15:34 [Prover] strategy.backtest.run_backtest#result-shapes-and-bounds round 1: held - no counterexample in 2,000 inputs; covered 4 of 5 input categories (never hit: full-reversal)
+2026-12-20 23:15:34 [Prover] strategy.backtest.run_backtest#mirror-signal round 1: attack started - Hypothesis is trying to break it with up to 2,000 inputs
+2026-12-20 23:15:41 [Prover] strategy.backtest.run_backtest#mirror-signal round 1: held - no counterexample in 2,000 inputs; covered 4 of 5 input categories (never hit: full-reversal)
+2026-12-20 23:15:41 [Prover] strategy.backtest.run_backtest#flat-price-never-profits round 1: attack started - Hypothesis is trying to break it with up to 2,000 inputs
+2026-12-20 23:15:46 [Prover] strategy.backtest.run_backtest#flat-price-never-profits round 1: held - no counterexample in 2,000 inputs; covered 4 of 5 input categories (never hit: full-reversal)
+2026-12-20 23:15:46 [Prover] paper_trading.simulator.SimulatedBroker.portfolio_value#no-holdings-equals-cash round 1: attack started - Hypothesis is trying to break it with up to 2,000 inputs
+2026-12-20 23:15:48 [Prover] paper_trading.simulator.SimulatedBroker.portfolio_value#no-holdings-equals-cash round 1: held - no counterexample in 2,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:15:48 [Prover] paper_trading.simulator.SimulatedBroker.portfolio_value#unpriced-worth-zero-extra-prices-ignored round 1: attack started - Hypothesis is trying to break it with up to 2,000 inputs
+2026-12-20 23:15:51 [Prover] paper_trading.simulator.SimulatedBroker.portfolio_value#unpriced-worth-zero-extra-prices-ignored round 1: held - no counterexample in 2,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:15:51 [Prover] paper_trading.simulator.SimulatedBroker.portfolio_value#price-change-scales-by-shares round 1: attack started - Hypothesis is trying to break it with up to 2,000 inputs
+2026-12-20 23:15:54 [Prover] paper_trading.simulator.SimulatedBroker.portfolio_value#price-change-scales-by-shares round 1: held - no counterexample in 2,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:15:54 [Prover] paper_trading.simulator.SimulatedBroker.portfolio_value#cash-shift-passes-through round 1: attack started - Hypothesis is trying to break it with up to 2,000 inputs
+2026-12-20 23:15:56 [Prover] paper_trading.simulator.SimulatedBroker.portfolio_value#cash-shift-passes-through round 1: held - no counterexample in 2,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:15:56 [Prover] paper_trading.simulator.SimulatedBroker.portfolio_value#read-only-and-repeatable round 1: attack started - Hypothesis is trying to break it with up to 2,000 inputs
+2026-12-20 23:15:59 [Prover] paper_trading.simulator.SimulatedBroker.portfolio_value#read-only-and-repeatable round 1: held - no counterexample in 2,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:15:59 [Prover] paper_trading.simulator.SimulatedBroker.portfolio_value#holdings-order-irrelevant round 1: attack started - Hypothesis is trying to break it with up to 2,000 inputs
+2026-12-20 23:16:02 [Prover] paper_trading.simulator.SimulatedBroker.portfolio_value#holdings-order-irrelevant round 1: held - no counterexample in 2,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:16:02 [Prover] strategy.signals.get_signal#unknown-name-raises-valueerror round 1: attack started - Hypothesis is trying to break it with up to 2,000 inputs
+2026-12-20 23:16:04 [Prover] strategy.signals.get_signal#unknown-name-raises-valueerror round 1: held - no counterexample in 2,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:16:04 [Prover] strategy.signals.get_signal#known-name-returns-stable-callable round 1: attack started - Hypothesis is trying to break it with up to 2,000 inputs
+2026-12-20 23:16:05 [Prover] strategy.signals.get_signal#known-name-returns-stable-callable round 1: held - no counterexample in 201 inputs; covered 4 of 4 input categories
+2026-12-20 23:16:05 [Prover] strategy.signals.get_signal#exact-match-no-normalisation round 1: attack started - Hypothesis is trying to break it with up to 2,000 inputs
+2026-12-20 23:16:06 [Prover] strategy.signals.get_signal#exact-match-no-normalisation round 1: held - no counterexample in 357 inputs; covered 4 of 4 input categories
+2026-12-20 23:16:06 [Prover] strategy.signals.get_signal#lookups-have-no-side-effects round 1: attack started - Hypothesis is trying to break it with up to 2,000 inputs
+2026-12-20 23:16:09 [Prover] strategy.signals.get_signal#lookups-have-no-side-effects round 1: held - no counterexample in 2,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:16:09 [Prover] strategy.backtest.plot_equity_curve#path-in-output-dir-and-named-by-inputs round 1: attack started - Hypothesis is trying to break it with up to 2,000 inputs
+2026-12-20 23:16:11 [Prover] strategy.backtest.plot_equity_curve#path-in-output-dir-and-named-by-inputs round 1: broken (counterexample found) - after 175 inputs, fails on {'ticker': '', 'signal_name': '', 'values': [0.0]} with ModuleNotFoundError: No module named 'matplotlib'
+2026-12-20 23:16:11 [Prover] strategy.backtest.plot_equity_curve#writes-fresh-png round 1: attack started - Hypothesis is trying to break it with up to 2,000 inputs
+2026-12-20 23:16:12 [Prover] strategy.backtest.plot_equity_curve#writes-fresh-png round 1: broken (counterexample found) - after 74 inputs, fails on {'values': [0.0], 'dated': False} with ModuleNotFoundError: No module named 'matplotlib'
+2026-12-20 23:16:12 [Prover] strategy.backtest.plot_equity_curve#does-not-mutate-equity-curve round 1: attack started - Hypothesis is trying to break it with up to 2,000 inputs
+2026-12-20 23:16:14 [Prover] strategy.backtest.plot_equity_curve#does-not-mutate-equity-curve round 1: broken (counterexample found) - after 105 inputs, fails on {'values': [0.0], 'dated': False, 'name': None} with ModuleNotFoundError: No module named 'matplotlib'
+2026-12-20 23:16:14 [Prover] strategy.backtest.plot_equity_curve#closes-its-figure round 1: attack started - Hypothesis is trying to break it with up to 2,000 inputs
+2026-12-20 23:16:15 [Prover] strategy.backtest.plot_equity_curve#closes-its-figure round 1: broken (counterexample found) - after 71 inputs, fails on {'values': [0.0], 'dated': False} with ModuleNotFoundError: No module named 'matplotlib'
+2026-12-20 23:16:15 [Prover] strategy.backtest.print_report#returns-none-fixed-line-layout round 1: attack started - Hypothesis is trying to break it with up to 2,000 inputs
+2026-12-20 23:16:17 [Prover] strategy.backtest.print_report#returns-none-fixed-line-layout round 1: held - no counterexample in 2,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:16:17 [Prover] strategy.backtest.print_report#header-names-ticker-then-signal round 1: attack started - Hypothesis is trying to break it with up to 2,000 inputs
+2026-12-20 23:16:19 [Prover] strategy.backtest.print_report#header-names-ticker-then-signal round 1: held - no counterexample in 2,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:16:19 [Prover] strategy.backtest.print_report#percent-fields-round-to-value round 1: attack started - Hypothesis is trying to break it with up to 2,000 inputs
+2026-12-20 23:16:22 [Prover] strategy.backtest.print_report#percent-fields-round-to-value round 1: held - no counterexample in 2,000 inputs; covered 5 of 5 input categories
+2026-12-20 23:16:22 [Prover] strategy.backtest.print_report#sharpe-shown-to-two-decimals round 1: attack started - Hypothesis is trying to break it with up to 2,000 inputs
+2026-12-20 23:16:24 [Prover] strategy.backtest.print_report#sharpe-shown-to-two-decimals round 1: held - no counterexample in 2,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:16:24 [Prover] strategy.backtest.print_report#trade-count-printed-exactly round 1: attack started - Hypothesis is trying to break it with up to 2,000 inputs
+2026-12-20 23:16:26 [Prover] strategy.backtest.print_report#trade-count-printed-exactly round 1: held - no counterexample in 2,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:16:26 [Prover] strategy.risk.apply_position_limits#output-within-cap round 1: attack started - Hypothesis is trying to break it with up to 2,000 inputs
+2026-12-20 23:16:30 [Prover] strategy.risk.apply_position_limits#output-within-cap round 1: held - no counterexample in 2,000 inputs; covered 5 of 5 input categories
+2026-12-20 23:16:30 [Prover] strategy.risk.apply_position_limits#inside-unchanged-outside-on-bound round 1: attack started - Hypothesis is trying to break it with up to 2,000 inputs
+2026-12-20 23:16:34 [Prover] strategy.risk.apply_position_limits#inside-unchanged-outside-on-bound round 1: held - no counterexample in 2,000 inputs; covered 5 of 5 input categories
+2026-12-20 23:16:34 [Prover] strategy.risk.apply_position_limits#sign-symmetry round 1: attack started - Hypothesis is trying to break it with up to 2,000 inputs
+2026-12-20 23:16:38 [Prover] strategy.risk.apply_position_limits#sign-symmetry round 1: held - no counterexample in 2,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:16:38 [Prover] strategy.risk.apply_position_limits#tightening-composes round 1: attack started - Hypothesis is trying to break it with up to 2,000 inputs
+2026-12-20 23:16:43 [Prover] strategy.risk.apply_position_limits#tightening-composes round 1: held - no counterexample in 2,000 inputs; covered 5 of 5 input categories
+2026-12-20 23:16:43 [Prover] strategy.risk.apply_position_limits#input-not-mutated round 1: attack started - Hypothesis is trying to break it with up to 2,000 inputs
+2026-12-20 23:16:47 [Prover] strategy.risk.apply_position_limits#input-not-mutated round 1: held - no counterexample in 2,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:16:47 [Prover] strategy.risk.check_kill_switch#breach-latches-after-appending round 1: attack started - Hypothesis is trying to break it with up to 2,000 inputs
+2026-12-20 23:16:50 [Prover] strategy.risk.check_kill_switch#breach-latches-after-appending round 1: held - no counterexample in 2,000 inputs; covered 5 of 5 input categories
+2026-12-20 23:16:50 [Prover] strategy.risk.check_kill_switch#tighter-limit-fires-at-least-as-often round 1: attack started - Hypothesis is trying to break it with up to 2,000 inputs
+2026-12-20 23:16:53 [Prover] strategy.risk.check_kill_switch#tighter-limit-fires-at-least-as-often round 1: held - no counterexample in 2,000 inputs; covered 5 of 5 input categories
+2026-12-20 23:16:53 [Prover] strategy.risk.check_kill_switch#non-decreasing-curve-never-fires round 1: attack started - Hypothesis is trying to break it with up to 2,000 inputs
+2026-12-20 23:16:56 [Prover] strategy.risk.check_kill_switch#non-decreasing-curve-never-fires round 1: held - no counterexample in 2,000 inputs; covered 5 of 5 input categories
+2026-12-20 23:16:56 [Prover] strategy.risk.check_kill_switch#clear-breach-is-detected round 1: attack started - Hypothesis is trying to break it with up to 2,000 inputs
+2026-12-20 23:16:59 [Prover] strategy.risk.check_kill_switch#clear-breach-is-detected round 1: held - no counterexample in 2,000 inputs; covered 5 of 5 input categories
+2026-12-20 23:16:59 [Prover] strategy.risk.check_kill_switch#power-of-two-scale-invariant round 1: attack started - Hypothesis is trying to break it with up to 2,000 inputs
+2026-12-20 23:17:03 [Prover] strategy.risk.check_kill_switch#power-of-two-scale-invariant round 1: held - no counterexample in 2,000 inputs; covered 5 of 5 input categories
+2026-12-20 23:17:03 [Prover] strategy.risk.size_position#preserves-index round 1: attack started - Hypothesis is trying to break it with up to 2,000 inputs
+2026-12-20 23:17:08 [Prover] strategy.risk.size_position#preserves-index round 1: held - no counterexample in 2,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:17:08 [Prover] strategy.risk.size_position#finite-output round 1: attack started - Hypothesis is trying to break it with up to 2,000 inputs
+2026-12-20 23:17:14 [Prover] strategy.risk.size_position#finite-output round 1: held - no counterexample in 2,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:17:14 [Prover] strategy.risk.size_position#respects-position-cap round 1: attack started - Hypothesis is trying to break it with up to 2,000 inputs
+2026-12-20 23:17:20 [Prover] strategy.risk.size_position#respects-position-cap round 1: held - no counterexample in 2,000 inputs; covered 5 of 5 input categories
+2026-12-20 23:17:20 [Prover] strategy.risk.size_position#never-flips-signal-direction round 1: attack started - Hypothesis is trying to break it with up to 2,000 inputs
+2026-12-20 23:17:26 [Prover] strategy.risk.size_position#never-flips-signal-direction round 1: held - no counterexample in 2,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:17:26 [Prover] strategy.risk.size_position#no-lookahead round 1: attack started - Hypothesis is trying to break it with up to 2,000 inputs
+2026-12-20 23:17:34 [Prover] strategy.risk.size_position#no-lookahead round 1: held - no counterexample in 2,000 inputs; covered 5 of 5 input categories
+2026-12-20 23:17:34 [Prover] strategy.risk.size_position#price-scale-invariant round 1: attack started - Hypothesis is trying to break it with up to 2,000 inputs
+2026-12-20 23:17:42 [Prover] strategy.risk.size_position#price-scale-invariant round 1: held - no counterexample in 2,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:17:42 [Prover] strategy.risk.volatility_target_weight#capped-at-one-no-nan-same-index round 1: attack started - Hypothesis is trying to break it with up to 2,000 inputs
+2026-12-20 23:17:46 [Prover] strategy.risk.volatility_target_weight#capped-at-one-no-nan-same-index round 1: held - no counterexample in 2,000 inputs; covered 5 of 5 input categories
+2026-12-20 23:17:46 [Prover] strategy.risk.volatility_target_weight#no-lookahead round 1: attack started - Hypothesis is trying to break it with up to 2,000 inputs
+2026-12-20 23:17:51 [Prover] strategy.risk.volatility_target_weight#no-lookahead round 1: held - no counterexample in 2,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:17:51 [Prover] strategy.risk.volatility_target_weight#zero-when-vol-undefined-or-flat round 1: attack started - Hypothesis is trying to break it with up to 2,000 inputs
+2026-12-20 23:17:55 [Prover] strategy.risk.volatility_target_weight#zero-when-vol-undefined-or-flat round 1: held - no counterexample in 2,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:17:55 [Prover] strategy.risk.volatility_target_weight#monotone-in-target-vol round 1: attack started - Hypothesis is trying to break it with up to 2,000 inputs
+2026-12-20 23:17:59 [Prover] strategy.risk.volatility_target_weight#monotone-in-target-vol round 1: held - no counterexample in 2,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:17:59 [Prover] strategy.risk.volatility_target_weight#higher-vol-smaller-weight round 1: attack started - Hypothesis is trying to break it with up to 2,000 inputs
+2026-12-20 23:18:04 [Prover] strategy.risk.volatility_target_weight#higher-vol-smaller-weight round 1: held - no counterexample in 2,000 inputs; covered 5 of 5 input categories
+2026-12-20 23:18:04 [Prover] strategy.risk.volatility_target_weight#sign-flip-invariant round 1: attack started - Hypothesis is trying to break it with up to 2,000 inputs
+2026-12-20 23:18:09 [Prover] strategy.risk.volatility_target_weight#sign-flip-invariant round 1: held - no counterexample in 2,000 inputs; covered 5 of 5 input categories
+2026-12-20 23:18:09 [Prover] strategy.signals.dual_moving_average_signal#shape-and-values round 1: attack started - Hypothesis is trying to break it with up to 2,000 inputs
+2026-12-20 23:18:13 [Prover] strategy.signals.dual_moving_average_signal#shape-and-values round 1: held - no counterexample in 2,000 inputs; covered 5 of 5 input categories
+2026-12-20 23:18:13 [Prover] strategy.signals.dual_moving_average_signal#flat-during-warmup round 1: attack started - Hypothesis is trying to break it with up to 2,000 inputs
+2026-12-20 23:18:17 [Prover] strategy.signals.dual_moving_average_signal#flat-during-warmup round 1: held - no counterexample in 2,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:18:17 [Prover] strategy.signals.dual_moving_average_signal#no-lookahead round 1: attack started - Hypothesis is trying to break it with up to 2,000 inputs
+2026-12-20 23:18:22 [Prover] strategy.signals.dual_moving_average_signal#no-lookahead round 1: held - no counterexample in 2,000 inputs; covered 5 of 5 input categories
+2026-12-20 23:18:22 [Prover] strategy.signals.dual_moving_average_signal#swap-windows-negates round 1: attack started - Hypothesis is trying to break it with up to 2,000 inputs
+2026-12-20 23:18:27 [Prover] strategy.signals.dual_moving_average_signal#swap-windows-negates round 1: held - no counterexample in 2,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:18:27 [Prover] strategy.signals.dual_moving_average_signal#mirror-prices-negates round 1: attack started - Hypothesis is trying to break it with up to 2,000 inputs
+2026-12-20 23:18:33 [Prover] strategy.signals.dual_moving_average_signal#mirror-prices-negates round 1: held - no counterexample in 2,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:18:33 [Prover] strategy.signals.dual_moving_average_signal#trend-direction round 1: attack started - Hypothesis is trying to break it with up to 2,000 inputs
+2026-12-20 23:18:37 [Prover] strategy.signals.dual_moving_average_signal#trend-direction round 1: held - no counterexample in 2,000 inputs; covered 5 of 5 input categories
+2026-12-20 23:18:37 [Prover] strategy.signals.mean_reversion_signal#positions-are-valid-and-aligned round 1: attack started - Hypothesis is trying to break it with up to 2,000 inputs
+2026-12-20 23:18:47 [Prover] strategy.signals.mean_reversion_signal#positions-are-valid-and-aligned round 1: held - no counterexample in 2,000 inputs; covered 5 of 5 input categories
+2026-12-20 23:18:47 [Prover] strategy.signals.mean_reversion_signal#flat-during-warmup round 1: attack started - Hypothesis is trying to break it with up to 2,000 inputs
+2026-12-20 23:18:56 [Prover] strategy.signals.mean_reversion_signal#flat-during-warmup round 1: held - no counterexample in 2,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:18:56 [Prover] strategy.signals.mean_reversion_signal#no-lookahead round 1: attack started - Hypothesis is trying to break it with up to 2,000 inputs
+2026-12-20 23:19:07 [Prover] strategy.signals.mean_reversion_signal#no-lookahead round 1: held - no counterexample in 2,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:19:07 [Prover] strategy.signals.mean_reversion_signal#mirror-prices-mirror-positions round 1: attack started - Hypothesis is trying to break it with up to 2,000 inputs
+2026-12-20 23:19:19 [Prover] strategy.signals.mean_reversion_signal#mirror-prices-mirror-positions round 1: held - no counterexample in 2,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:19:19 [Prover] strategy.signals.mean_reversion_signal#fades-side-of-trailing-mean round 1: attack started - Hypothesis is trying to break it with up to 2,000 inputs
+2026-12-20 23:19:29 [Prover] strategy.signals.mean_reversion_signal#fades-side-of-trailing-mean round 1: held - no counterexample in 2,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:19:29 [Prover] strategy.signals.mean_reversion_signal#higher-threshold-only-removes-positions round 1: attack started - Hypothesis is trying to break it with up to 2,000 inputs
+2026-12-20 23:19:40 [Prover] strategy.signals.mean_reversion_signal#higher-threshold-only-removes-positions round 1: held - no counterexample in 2,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:19:40 [Prover] strategy.signals.momentum_signal#values-in-range-same-index round 1: attack started - Hypothesis is trying to break it with up to 2,000 inputs
+2026-12-20 23:19:44 [Prover] strategy.signals.momentum_signal#values-in-range-same-index round 1: held - no counterexample in 2,000 inputs; covered 5 of 5 input categories
+2026-12-20 23:19:44 [Prover] strategy.signals.momentum_signal#flat-during-warmup round 1: attack started - Hypothesis is trying to break it with up to 2,000 inputs
+2026-12-20 23:19:48 [Prover] strategy.signals.momentum_signal#flat-during-warmup round 1: held - no counterexample in 2,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:19:48 [Prover] strategy.signals.momentum_signal#no-lookahead round 1: attack started - Hypothesis is trying to break it with up to 2,000 inputs
+2026-12-20 23:19:54 [Prover] strategy.signals.momentum_signal#no-lookahead round 1: held - no counterexample in 2,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:19:54 [Prover] strategy.signals.momentum_signal#sign-of-trailing-return round 1: attack started - Hypothesis is trying to break it with up to 2,000 inputs
+2026-12-20 23:19:58 [Prover] strategy.signals.momentum_signal#sign-of-trailing-return round 1: held - no counterexample in 2,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:19:58 [Prover] strategy.signals.momentum_signal#monotone-in-threshold round 1: attack started - Hypothesis is trying to break it with up to 2,000 inputs
+2026-12-20 23:20:03 [Prover] strategy.signals.momentum_signal#monotone-in-threshold round 1: held - no counterexample in 2,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:20:03 [Prover] strategy.signals.momentum_signal#scale-invariant round 1: attack started - Hypothesis is trying to break it with up to 2,000 inputs
+2026-12-20 23:20:08 [Prover] strategy.signals.momentum_signal#scale-invariant round 1: held - no counterexample in 2,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:20:08 [Prover] strategy.signals.register#returns-same-object round 1: attack started - Hypothesis is trying to break it with up to 2,000 inputs
+2026-12-20 23:20:10 [Prover] strategy.signals.register#returns-same-object round 1: held - no counterexample in 2,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:20:10 [Prover] strategy.signals.register#stored-under-exact-name round 1: attack started - Hypothesis is trying to break it with up to 2,000 inputs
+2026-12-20 23:20:12 [Prover] strategy.signals.register#stored-under-exact-name round 1: held - no counterexample in 2,000 inputs; covered 5 of 5 input categories
+2026-12-20 23:20:12 [Prover] strategy.signals.register#other-entries-untouched round 1: attack started - Hypothesis is trying to break it with up to 2,000 inputs
+2026-12-20 23:20:14 [Prover] strategy.signals.register#other-entries-untouched round 1: held - no counterexample in 2,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:20:14 [Prover] strategy.signals.register#last-registration-wins round 1: attack started - Hypothesis is trying to break it with up to 2,000 inputs
+2026-12-20 23:20:16 [Prover] strategy.signals.register#last-registration-wins round 1: held - no counterexample in 2,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:20:16 [Prover] strategy.signals.register#deferred-binding-keeps-own-name round 1: attack started - Hypothesis is trying to break it with up to 2,000 inputs
+2026-12-20 23:20:17 [Prover] strategy.signals.register#deferred-binding-keeps-own-name round 1: held - no counterexample in 2,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:20:36 [Triage] rag.ingest.chunk_text#terminates-for-any-sizes round 1: broken (counterexample found) - REAL_BUG: chunk_text is documented as an "overlapping character-window chunker" that returns list[str]. Its code accepts any int size and overlap, and it has no check that raises an error for size 0. Its own comment calls the shrunk-window fallback a guard against degenerate progress. For text='a', size=0, overlap=0, the first test `len(text) <= size` is 1 <= 0, which is False, so the while loop starts with n=1 and start=0. On every pass, end = min(0 + 0, 1) = 0, so window = '' and reached_end = (0 >= 1) is False. Each separator search returns -1, and -1 > 0 is False, so window stays ''. The empty window is not appended. Then `step = len(window) - overlap` = 0, and since 0 > 0 * 0.25 is False, the fallback `size - overlap` = 0 is used, so `start += 0`. start never moves past 0, the loop condition `start < n` stays True forever, and the function never returns. That breaks the basic promise of returning a list. The fault is the advance step `start += step if step > overlap * 0.25 else size - overlap`: when both branches give 0 (or a negative number, as happens whenever overlap >= size), the loop makes no progress. A size the function accepts without complaint should not hang it.
+2026-12-20 23:20:55 [Triage] strategy.risk.apply_stop_loss#stop-latches-until-position-changes round 1: broken (counterexample found) - REAL_BUG: The docstring says the function "Zeroes out a position once it has drawn down more than stop_loss_pct from the price at which the position was entered." Here the input holds one unbroken short position of -2, entered at price 1. Stepping through the code with stop_loss_pct=0: on bar 0 the side changes from 0 to -1, so entry_price=1 and adverse_move=0, which leaves the bar at -2. On bar 1, adverse_move=(50-1)/1*-1=-49, which is below -0, so the bar is zeroed. The same branch also sets current_side=0 and entry_price=None. On bar 2 the input side is still -1, but it now differs from the reset current_side of 0. The `if side != current_side` branch treats this as a fresh entry and sets entry_price=50, so adverse_move=0 and the bar is returned as -2. The output is [-2.0, 0.0, -2.0]. The same position, entered at 1 and still 49x underwater, is back on the very next bar. The stop wipes out one bar instead of the position. That breaks the "once it has drawn down" promise, and the cause is resetting current_side to 0 at the moment the stop fires.
+2026-12-20 23:21:10 [Triage] strategy.backtest.plot_equity_curve#path-in-output-dir-and-named-by-inputs round 1: broken (counterexample found) - UNSURE: Neither the function nor the property caused this failure. The test environment is missing a dependency. plot_equity_curve imports matplotlib on its first line, and the check raised ModuleNotFoundError before any plotting ran. matplotlib is declared in requirements.txt (`matplotlib>=3.8.0`), so the function is right to expect it. The property's logic also holds for this input: with ticker='' and signal_name='' the code builds OUTPUT_DIR / '__equity.png'. That path's parent is OUTPUT_DIR, its suffix is '.png', it starts with '', '' is in the rest of the name, and fig.savefig creates the file. So no assertion would fail if matplotlib were installed. To settle it, re-run the property in an environment with requirements.txt installed. This counterexample shows no defect, so I can name no flaw in the property and no bug in the function.
+2026-12-20 23:21:23 [Triage] strategy.backtest.plot_equity_curve#writes-fresh-png round 1: broken (counterexample found) - UNSURE: The error is ModuleNotFoundError: No module named 'matplotlib', raised by the first line of plot_equity_curve (`import matplotlib`) before any plotting runs. So the counterexample says nothing about the input (values=[0], dated=false): any input would fail the same way. matplotlib is a declared dependency (requirements.txt line 8: `matplotlib>=3.8.0`), so this is a gap in the test environment, not a bug in the function. It is also not a flaw in the property: the claim, strategy and check look fair for this input. What would settle it: rerun the property in an environment where requirements.txt is installed, so matplotlib can be imported, and see whether the PNG check passes for a single-point, all-zero, non-dated curve.
+2026-12-20 23:21:38 [Triage] strategy.backtest.plot_equity_curve#does-not-mutate-equity-curve round 1: broken (counterexample found) - UNSURE: The counterexample does not test the claim at all. plot_equity_curve stopped at its first line, `import matplotlib`, with ModuleNotFoundError. It never reached result.equity_curve.plot(...), so no mutation of the series was observed. This is not a function bug: matplotlib is a declared dependency (requirements.txt line 8: `matplotlib>=3.8.0`), and the function never promises to work without it. It is not a flaw in the property either: the inputs are valid (a one-point float series with a RangeIndex and no name), the claim is reasonable, and the check is correct. The failure comes from the test environment, which is missing a required package. One fact would settle it: rerun the property in an environment with requirements.txt installed. Then the claim gets tested for real. For the record, nothing in the function obviously mutates the series (Series.plot does not change its data, index, dtype or name), so a pass is the likely outcome.
+2026-12-20 23:21:54 [Triage] strategy.backtest.plot_equity_curve#closes-its-figure round 1: broken (counterexample found) - UNSURE: This counterexample says nothing about whether the function closes its figure. The check failed with `ModuleNotFoundError: No module named 'matplotlib'` on its first `plot_equity_curve` call, at the function's `import matplotlib` line, before any figure existed or any count was taken. matplotlib is a declared dependency (`requirements.txt` line 8: `matplotlib>=3.8.0`), so the function's code is fine and so is the property's claim, strategy and check. The real fault is that the test environment does not have the dependency installed. Reading the code, the function looks correct: it creates exactly one figure with `plt.subplots` and closes it with `plt.close(fig)` before returning, so the figure count should match before and after. That cannot be confirmed until the property is run again in an environment with matplotlib installed. That rerun would settle the verdict.
+2026-12-20 23:21:54 [Prover] strategy.signals.get_signal#known-name-returns-stable-callable round 2: attack started - deeper round 2: up to 4,000 inputs, aimed at untested inputs
+2026-12-20 23:21:55 [Prover] strategy.signals.get_signal#known-name-returns-stable-callable round 2: held - no counterexample in 201 inputs; covered 4 of 4 input categories
+2026-12-20 23:21:55 [Prover] strategy.signals.get_signal#exact-match-no-normalisation round 2: attack started - deeper round 2: up to 4,000 inputs, aimed at untested inputs
+2026-12-20 23:21:56 [Prover] strategy.signals.get_signal#exact-match-no-normalisation round 2: held - no counterexample in 357 inputs; covered 4 of 4 input categories
+2026-12-20 23:21:57 [Prover] paper_trading.simulator.run_paper_trading#no-lookahead round 2: attack started - deeper round 2: up to 4,000 inputs, aimed at untested inputs
+2026-12-20 23:22:38 [Prover] paper_trading.simulator.run_paper_trading#no-lookahead round 2: held - no counterexample in 4,000 inputs; covered 5 of 5 input categories
+2026-12-20 23:22:38 [Prover] paper_trading.simulator.run_paper_trading#kill-switch-latches-flat round 2: attack started - deeper round 2: up to 4,000 inputs, aimed at untested inputs
+2026-12-20 23:23:09 [Prover] paper_trading.simulator.run_paper_trading#kill-switch-latches-flat round 2: held - no counterexample in 4,000 inputs; covered 5 of 5 input categories
+2026-12-20 23:23:09 [Prover] paper_trading.simulator.run_paper_trading#kill-switch-not-before-sixth-date round 2: attack started - deeper round 2: up to 4,000 inputs, aimed at untested inputs
+2026-12-20 23:23:31 [Prover] paper_trading.simulator.run_paper_trading#kill-switch-not-before-sixth-date round 2: held - no counterexample in 4,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:23:31 [Prover] paper_trading.simulator.run_paper_trading#constant-prices-no-gain round 2: attack started - deeper round 2: up to 4,000 inputs, aimed at untested inputs
+2026-12-20 23:23:54 [Prover] paper_trading.simulator.run_paper_trading#constant-prices-no-gain round 2: held - no counterexample in 4,000 inputs; covered 5 of 5 input categories
+2026-12-20 23:23:54 [Prover] strategy.risk.apply_stop_loss#only-keeps-or-zeroes round 2: attack started - deeper round 2: up to 4,000 inputs, aimed at untested inputs
+2026-12-20 23:24:01 [Prover] strategy.risk.apply_stop_loss#only-keeps-or-zeroes round 2: held - no counterexample in 4,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:24:01 [Prover] strategy.risk.apply_stop_loss#zeroed-only-after-real-drawdown round 2: attack started - deeper round 2: up to 4,000 inputs, aimed at untested inputs
+2026-12-20 23:24:08 [Prover] strategy.risk.apply_stop_loss#zeroed-only-after-real-drawdown round 2: held - no counterexample in 4,000 inputs; covered 5 of 5 input categories
+2026-12-20 23:24:08 [Prover] strategy.risk.apply_stop_loss#fires-on-first-breach round 2: attack started - deeper round 2: up to 4,000 inputs, aimed at untested inputs
+2026-12-20 23:24:15 [Prover] strategy.risk.apply_stop_loss#fires-on-first-breach round 2: held - no counterexample in 4,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:24:15 [Prover] strategy.risk.apply_stop_loss#no-lookahead round 2: attack started - deeper round 2: up to 4,000 inputs, aimed at untested inputs
+2026-12-20 23:24:25 [Prover] strategy.risk.apply_stop_loss#no-lookahead round 2: held - no counterexample in 4,000 inputs; covered 5 of 5 input categories
+2026-12-20 23:24:25 [Prover] paper_trading.simulator.SimulatedBroker.submit_order#position-value-hits-target round 2: attack started - deeper round 2: up to 4,000 inputs, aimed at untested inputs
+2026-12-20 23:24:29 [Prover] paper_trading.simulator.SimulatedBroker.submit_order#position-value-hits-target round 2: held - no counterexample in 4,000 inputs; covered 5 of 5 input categories
+2026-12-20 23:24:29 [Prover] paper_trading.simulator.SimulatedBroker.submit_order#value-conserved-at-fill-price round 2: attack started - deeper round 2: up to 4,000 inputs, aimed at untested inputs
+2026-12-20 23:24:33 [Prover] paper_trading.simulator.SimulatedBroker.submit_order#value-conserved-at-fill-price round 2: held - no counterexample in 4,000 inputs; covered 5 of 5 input categories
+2026-12-20 23:24:33 [Prover] paper_trading.simulator.SimulatedBroker.submit_order#fill-log-consistent round 2: attack started - deeper round 2: up to 4,000 inputs, aimed at untested inputs
+2026-12-20 23:24:37 [Prover] paper_trading.simulator.SimulatedBroker.submit_order#fill-log-consistent round 2: held - no counterexample in 4,000 inputs; covered 5 of 5 input categories
+2026-12-20 23:24:37 [Prover] paper_trading.simulator.SimulatedBroker.submit_order#repeat-order-is-hold round 2: attack started - deeper round 2: up to 4,000 inputs, aimed at untested inputs
+2026-12-20 23:24:41 [Prover] paper_trading.simulator.SimulatedBroker.submit_order#repeat-order-is-hold round 2: held - no counterexample in 4,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:24:41 [Prover] paper_trading.simulator.SimulatedBroker.submit_order#weight-sign-mirror round 2: attack started - deeper round 2: up to 4,000 inputs, aimed at untested inputs
+2026-12-20 23:24:45 [Prover] paper_trading.simulator.SimulatedBroker.submit_order#weight-sign-mirror round 2: held - no counterexample in 4,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:24:45 [Prover] strategy.backtest.run_backtest#no-lookahead-on-data round 2: attack started - deeper round 2: up to 4,000 inputs, aimed at untested inputs
+2026-12-20 23:24:59 [Prover] strategy.backtest.run_backtest#no-lookahead-on-data round 2: held - no counterexample in 4,000 inputs; covered 5 of 5 input categories
+2026-12-20 23:24:59 [Prover] strategy.backtest.run_backtest#signal-acts-next-day round 2: attack started - deeper round 2: up to 4,000 inputs, aimed at untested inputs
+2026-12-20 23:25:13 [Prover] strategy.backtest.run_backtest#signal-acts-next-day round 2: held - no counterexample in 4,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:25:13 [Prover] strategy.backtest.run_backtest#higher-cost-never-helps round 2: attack started - deeper round 2: up to 4,000 inputs, aimed at untested inputs
+2026-12-20 23:25:29 [Prover] strategy.backtest.run_backtest#higher-cost-never-helps round 2: held - no counterexample in 4,000 inputs; covered 5 of 5 input categories
+2026-12-20 23:25:29 [Prover] strategy.backtest.run_backtest#result-shapes-and-bounds round 2: attack started - deeper round 2: up to 4,000 inputs, aimed at untested inputs
+2026-12-20 23:25:42 [Prover] strategy.backtest.run_backtest#result-shapes-and-bounds round 2: held - no counterexample in 4,000 inputs; covered 5 of 5 input categories
+2026-12-20 23:25:42 [Prover] strategy.backtest.run_backtest#mirror-signal round 2: attack started - deeper round 2: up to 4,000 inputs, aimed at untested inputs
+2026-12-20 23:25:58 [Prover] strategy.backtest.run_backtest#mirror-signal round 2: held - no counterexample in 4,000 inputs; covered 5 of 5 input categories
+2026-12-20 23:25:58 [Prover] strategy.backtest.run_backtest#flat-price-never-profits round 2: attack started - deeper round 2: up to 4,000 inputs, aimed at untested inputs
+2026-12-20 23:26:11 [Prover] strategy.backtest.run_backtest#flat-price-never-profits round 2: held - no counterexample in 4,000 inputs; covered 5 of 5 input categories
+2026-12-20 23:26:11 [Prover] paper_trading.simulator.SimulatedBroker.portfolio_value#no-holdings-equals-cash round 2: attack started - deeper round 2: up to 4,000 inputs, aimed at untested inputs
+2026-12-20 23:26:14 [Prover] paper_trading.simulator.SimulatedBroker.portfolio_value#no-holdings-equals-cash round 2: held - no counterexample in 4,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:26:14 [Prover] paper_trading.simulator.SimulatedBroker.portfolio_value#unpriced-worth-zero-extra-prices-ignored round 2: attack started - deeper round 2: up to 4,000 inputs, aimed at untested inputs
+2026-12-20 23:26:19 [Prover] paper_trading.simulator.SimulatedBroker.portfolio_value#unpriced-worth-zero-extra-prices-ignored round 2: held - no counterexample in 4,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:26:19 [Prover] paper_trading.simulator.SimulatedBroker.portfolio_value#price-change-scales-by-shares round 2: attack started - deeper round 2: up to 4,000 inputs, aimed at untested inputs
+2026-12-20 23:26:25 [Prover] paper_trading.simulator.SimulatedBroker.portfolio_value#price-change-scales-by-shares round 2: held - no counterexample in 4,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:26:25 [Prover] paper_trading.simulator.SimulatedBroker.portfolio_value#cash-shift-passes-through round 2: attack started - deeper round 2: up to 4,000 inputs, aimed at untested inputs
+2026-12-20 23:26:30 [Prover] paper_trading.simulator.SimulatedBroker.portfolio_value#cash-shift-passes-through round 2: held - no counterexample in 4,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:26:30 [Prover] paper_trading.simulator.SimulatedBroker.portfolio_value#read-only-and-repeatable round 2: attack started - deeper round 2: up to 4,000 inputs, aimed at untested inputs
+2026-12-20 23:26:34 [Prover] paper_trading.simulator.SimulatedBroker.portfolio_value#read-only-and-repeatable round 2: held - no counterexample in 4,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:26:34 [Prover] paper_trading.simulator.SimulatedBroker.portfolio_value#holdings-order-irrelevant round 2: attack started - deeper round 2: up to 4,000 inputs, aimed at untested inputs
+2026-12-20 23:26:40 [Prover] paper_trading.simulator.SimulatedBroker.portfolio_value#holdings-order-irrelevant round 2: held - no counterexample in 4,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:26:40 [Prover] strategy.signals.get_signal#unknown-name-raises-valueerror round 2: attack started - deeper round 2: up to 4,000 inputs, aimed at untested inputs
+2026-12-20 23:26:42 [Prover] strategy.signals.get_signal#unknown-name-raises-valueerror round 2: held - no counterexample in 4,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:26:42 [Prover] strategy.signals.get_signal#lookups-have-no-side-effects round 2: attack started - deeper round 2: up to 4,000 inputs, aimed at untested inputs
+2026-12-20 23:26:48 [Prover] strategy.signals.get_signal#lookups-have-no-side-effects round 2: held - no counterexample in 4,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:26:48 [Prover] strategy.backtest.print_report#returns-none-fixed-line-layout round 2: attack started - deeper round 2: up to 4,000 inputs, aimed at untested inputs
+2026-12-20 23:26:53 [Prover] strategy.backtest.print_report#returns-none-fixed-line-layout round 2: held - no counterexample in 4,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:26:53 [Prover] strategy.backtest.print_report#header-names-ticker-then-signal round 2: attack started - deeper round 2: up to 4,000 inputs, aimed at untested inputs
+2026-12-20 23:26:57 [Prover] strategy.backtest.print_report#header-names-ticker-then-signal round 2: held - no counterexample in 4,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:26:57 [Prover] strategy.backtest.print_report#percent-fields-round-to-value round 2: attack started - deeper round 2: up to 4,000 inputs, aimed at untested inputs
+2026-12-20 23:27:01 [Prover] strategy.backtest.print_report#percent-fields-round-to-value round 2: held - no counterexample in 4,000 inputs; covered 5 of 5 input categories
+2026-12-20 23:27:01 [Prover] strategy.backtest.print_report#sharpe-shown-to-two-decimals round 2: attack started - deeper round 2: up to 4,000 inputs, aimed at untested inputs
+2026-12-20 23:27:06 [Prover] strategy.backtest.print_report#sharpe-shown-to-two-decimals round 2: held - no counterexample in 4,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:27:06 [Prover] strategy.backtest.print_report#trade-count-printed-exactly round 2: attack started - deeper round 2: up to 4,000 inputs, aimed at untested inputs
+2026-12-20 23:27:10 [Prover] strategy.backtest.print_report#trade-count-printed-exactly round 2: held - no counterexample in 4,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:27:10 [Prover] strategy.risk.apply_position_limits#output-within-cap round 2: attack started - deeper round 2: up to 4,000 inputs, aimed at untested inputs
+2026-12-20 23:27:18 [Prover] strategy.risk.apply_position_limits#output-within-cap round 2: held - no counterexample in 4,000 inputs; covered 5 of 5 input categories
+2026-12-20 23:27:18 [Prover] strategy.risk.apply_position_limits#inside-unchanged-outside-on-bound round 2: attack started - deeper round 2: up to 4,000 inputs, aimed at untested inputs
+2026-12-20 23:27:25 [Prover] strategy.risk.apply_position_limits#inside-unchanged-outside-on-bound round 2: held - no counterexample in 4,000 inputs; covered 5 of 5 input categories
+2026-12-20 23:27:25 [Prover] strategy.risk.apply_position_limits#sign-symmetry round 2: attack started - deeper round 2: up to 4,000 inputs, aimed at untested inputs
+2026-12-20 23:27:34 [Prover] strategy.risk.apply_position_limits#sign-symmetry round 2: held - no counterexample in 4,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:27:34 [Prover] strategy.risk.apply_position_limits#tightening-composes round 2: attack started - deeper round 2: up to 4,000 inputs, aimed at untested inputs
+2026-12-20 23:27:45 [Prover] strategy.risk.apply_position_limits#tightening-composes round 2: held - no counterexample in 4,000 inputs; covered 5 of 5 input categories
+2026-12-20 23:27:45 [Prover] strategy.risk.apply_position_limits#input-not-mutated round 2: attack started - deeper round 2: up to 4,000 inputs, aimed at untested inputs
+2026-12-20 23:27:52 [Prover] strategy.risk.apply_position_limits#input-not-mutated round 2: held - no counterexample in 4,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:27:52 [Prover] strategy.risk.check_kill_switch#breach-latches-after-appending round 2: attack started - deeper round 2: up to 4,000 inputs, aimed at untested inputs
+2026-12-20 23:27:58 [Prover] strategy.risk.check_kill_switch#breach-latches-after-appending round 2: held - no counterexample in 4,000 inputs; covered 5 of 5 input categories
+2026-12-20 23:27:58 [Prover] strategy.risk.check_kill_switch#tighter-limit-fires-at-least-as-often round 2: attack started - deeper round 2: up to 4,000 inputs, aimed at untested inputs
+2026-12-20 23:28:04 [Prover] strategy.risk.check_kill_switch#tighter-limit-fires-at-least-as-often round 2: held - no counterexample in 4,000 inputs; covered 5 of 5 input categories
+2026-12-20 23:28:04 [Prover] strategy.risk.check_kill_switch#non-decreasing-curve-never-fires round 2: attack started - deeper round 2: up to 4,000 inputs, aimed at untested inputs
+2026-12-20 23:28:09 [Prover] strategy.risk.check_kill_switch#non-decreasing-curve-never-fires round 2: held - no counterexample in 4,000 inputs; covered 5 of 5 input categories
+2026-12-20 23:28:09 [Prover] strategy.risk.check_kill_switch#clear-breach-is-detected round 2: attack started - deeper round 2: up to 4,000 inputs, aimed at untested inputs
+2026-12-20 23:28:16 [Prover] strategy.risk.check_kill_switch#clear-breach-is-detected round 2: held - no counterexample in 4,000 inputs; covered 5 of 5 input categories
+2026-12-20 23:28:16 [Prover] strategy.risk.check_kill_switch#power-of-two-scale-invariant round 2: attack started - deeper round 2: up to 4,000 inputs, aimed at untested inputs
+2026-12-20 23:28:22 [Prover] strategy.risk.check_kill_switch#power-of-two-scale-invariant round 2: held - no counterexample in 4,000 inputs; covered 5 of 5 input categories
+2026-12-20 23:28:22 [Prover] strategy.risk.size_position#preserves-index round 2: attack started - deeper round 2: up to 4,000 inputs, aimed at untested inputs
+2026-12-20 23:28:35 [Prover] strategy.risk.size_position#preserves-index round 2: held - no counterexample in 4,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:28:35 [Prover] strategy.risk.size_position#finite-output round 2: attack started - deeper round 2: up to 4,000 inputs, aimed at untested inputs
+2026-12-20 23:28:47 [Prover] strategy.risk.size_position#finite-output round 2: held - no counterexample in 4,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:28:47 [Prover] strategy.risk.size_position#respects-position-cap round 2: attack started - deeper round 2: up to 4,000 inputs, aimed at untested inputs
+2026-12-20 23:29:00 [Prover] strategy.risk.size_position#respects-position-cap round 2: held - no counterexample in 4,000 inputs; covered 5 of 5 input categories
+2026-12-20 23:29:00 [Prover] strategy.risk.size_position#never-flips-signal-direction round 2: attack started - deeper round 2: up to 4,000 inputs, aimed at untested inputs
+2026-12-20 23:29:12 [Prover] strategy.risk.size_position#never-flips-signal-direction round 2: held - no counterexample in 4,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:29:12 [Prover] strategy.risk.size_position#no-lookahead round 2: attack started - deeper round 2: up to 4,000 inputs, aimed at untested inputs
+2026-12-20 23:29:30 [Prover] strategy.risk.size_position#no-lookahead round 2: held - no counterexample in 4,000 inputs; covered 5 of 5 input categories
+2026-12-20 23:29:30 [Prover] strategy.risk.size_position#price-scale-invariant round 2: attack started - deeper round 2: up to 4,000 inputs, aimed at untested inputs
+2026-12-20 23:29:47 [Prover] strategy.risk.size_position#price-scale-invariant round 2: held - no counterexample in 4,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:29:47 [Prover] strategy.risk.volatility_target_weight#capped-at-one-no-nan-same-index round 2: attack started - deeper round 2: up to 4,000 inputs, aimed at untested inputs
+2026-12-20 23:29:55 [Prover] strategy.risk.volatility_target_weight#capped-at-one-no-nan-same-index round 2: held - no counterexample in 4,000 inputs; covered 5 of 5 input categories
+2026-12-20 23:29:55 [Prover] strategy.risk.volatility_target_weight#no-lookahead round 2: attack started - deeper round 2: up to 4,000 inputs, aimed at untested inputs
+2026-12-20 23:30:04 [Prover] strategy.risk.volatility_target_weight#no-lookahead round 2: held - no counterexample in 4,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:30:04 [Prover] strategy.risk.volatility_target_weight#zero-when-vol-undefined-or-flat round 2: attack started - deeper round 2: up to 4,000 inputs, aimed at untested inputs
+2026-12-20 23:30:12 [Prover] strategy.risk.volatility_target_weight#zero-when-vol-undefined-or-flat round 2: held - no counterexample in 4,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:30:12 [Prover] strategy.risk.volatility_target_weight#monotone-in-target-vol round 2: attack started - deeper round 2: up to 4,000 inputs, aimed at untested inputs
+2026-12-20 23:30:20 [Prover] strategy.risk.volatility_target_weight#monotone-in-target-vol round 2: held - no counterexample in 4,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:30:20 [Prover] strategy.risk.volatility_target_weight#higher-vol-smaller-weight round 2: attack started - deeper round 2: up to 4,000 inputs, aimed at untested inputs
+2026-12-20 23:30:30 [Prover] strategy.risk.volatility_target_weight#higher-vol-smaller-weight round 2: held - no counterexample in 4,000 inputs; covered 5 of 5 input categories
+2026-12-20 23:30:30 [Prover] strategy.risk.volatility_target_weight#sign-flip-invariant round 2: attack started - deeper round 2: up to 4,000 inputs, aimed at untested inputs
+2026-12-20 23:30:39 [Prover] strategy.risk.volatility_target_weight#sign-flip-invariant round 2: held - no counterexample in 4,000 inputs; covered 5 of 5 input categories
+2026-12-20 23:30:39 [Prover] strategy.signals.dual_moving_average_signal#shape-and-values round 2: attack started - deeper round 2: up to 4,000 inputs, aimed at untested inputs
+2026-12-20 23:30:47 [Prover] strategy.signals.dual_moving_average_signal#shape-and-values round 2: held - no counterexample in 4,000 inputs; covered 5 of 5 input categories
+2026-12-20 23:30:47 [Prover] strategy.signals.dual_moving_average_signal#flat-during-warmup round 2: attack started - deeper round 2: up to 4,000 inputs, aimed at untested inputs
+2026-12-20 23:30:55 [Prover] strategy.signals.dual_moving_average_signal#flat-during-warmup round 2: held - no counterexample in 4,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:30:55 [Prover] strategy.signals.dual_moving_average_signal#no-lookahead round 2: attack started - deeper round 2: up to 4,000 inputs, aimed at untested inputs
+2026-12-20 23:31:06 [Prover] strategy.signals.dual_moving_average_signal#no-lookahead round 2: held - no counterexample in 4,000 inputs; covered 5 of 5 input categories
+2026-12-20 23:31:06 [Prover] strategy.signals.dual_moving_average_signal#swap-windows-negates round 2: attack started - deeper round 2: up to 4,000 inputs, aimed at untested inputs
+2026-12-20 23:31:16 [Prover] strategy.signals.dual_moving_average_signal#swap-windows-negates round 2: held - no counterexample in 4,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:31:16 [Prover] strategy.signals.dual_moving_average_signal#mirror-prices-negates round 2: attack started - deeper round 2: up to 4,000 inputs, aimed at untested inputs
+2026-12-20 23:31:27 [Prover] strategy.signals.dual_moving_average_signal#mirror-prices-negates round 2: held - no counterexample in 4,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:31:27 [Prover] strategy.signals.dual_moving_average_signal#trend-direction round 2: attack started - deeper round 2: up to 4,000 inputs, aimed at untested inputs
+2026-12-20 23:31:35 [Prover] strategy.signals.dual_moving_average_signal#trend-direction round 2: held - no counterexample in 4,000 inputs; covered 5 of 5 input categories
+2026-12-20 23:31:35 [Prover] strategy.signals.mean_reversion_signal#positions-are-valid-and-aligned round 2: attack started - deeper round 2: up to 4,000 inputs, aimed at untested inputs
+2026-12-20 23:31:56 [Prover] strategy.signals.mean_reversion_signal#positions-are-valid-and-aligned round 2: held - no counterexample in 4,000 inputs; covered 5 of 5 input categories
+2026-12-20 23:31:56 [Prover] strategy.signals.mean_reversion_signal#flat-during-warmup round 2: attack started - deeper round 2: up to 4,000 inputs, aimed at untested inputs
+2026-12-20 23:32:17 [Prover] strategy.signals.mean_reversion_signal#flat-during-warmup round 2: held - no counterexample in 4,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:32:17 [Prover] strategy.signals.mean_reversion_signal#no-lookahead round 2: attack started - deeper round 2: up to 4,000 inputs, aimed at untested inputs
+2026-12-20 23:32:41 [Prover] strategy.signals.mean_reversion_signal#no-lookahead round 2: held - no counterexample in 4,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:32:41 [Prover] strategy.signals.mean_reversion_signal#mirror-prices-mirror-positions round 2: attack started - deeper round 2: up to 4,000 inputs, aimed at untested inputs
+2026-12-20 23:33:06 [Prover] strategy.signals.mean_reversion_signal#mirror-prices-mirror-positions round 2: held - no counterexample in 4,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:33:06 [Prover] strategy.signals.mean_reversion_signal#fades-side-of-trailing-mean round 2: attack started - deeper round 2: up to 4,000 inputs, aimed at untested inputs
+2026-12-20 23:33:28 [Prover] strategy.signals.mean_reversion_signal#fades-side-of-trailing-mean round 2: held - no counterexample in 4,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:33:28 [Prover] strategy.signals.mean_reversion_signal#higher-threshold-only-removes-positions round 2: attack started - deeper round 2: up to 4,000 inputs, aimed at untested inputs
+2026-12-20 23:33:52 [Prover] strategy.signals.mean_reversion_signal#higher-threshold-only-removes-positions round 2: held - no counterexample in 4,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:33:52 [Prover] strategy.signals.momentum_signal#values-in-range-same-index round 2: attack started - deeper round 2: up to 4,000 inputs, aimed at untested inputs
+2026-12-20 23:34:00 [Prover] strategy.signals.momentum_signal#values-in-range-same-index round 2: held - no counterexample in 4,000 inputs; covered 5 of 5 input categories
+2026-12-20 23:34:00 [Prover] strategy.signals.momentum_signal#flat-during-warmup round 2: attack started - deeper round 2: up to 4,000 inputs, aimed at untested inputs
+2026-12-20 23:34:08 [Prover] strategy.signals.momentum_signal#flat-during-warmup round 2: held - no counterexample in 4,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:34:08 [Prover] strategy.signals.momentum_signal#no-lookahead round 2: attack started - deeper round 2: up to 4,000 inputs, aimed at untested inputs
+2026-12-20 23:34:19 [Prover] strategy.signals.momentum_signal#no-lookahead round 2: held - no counterexample in 4,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:34:19 [Prover] strategy.signals.momentum_signal#sign-of-trailing-return round 2: attack started - deeper round 2: up to 4,000 inputs, aimed at untested inputs
+2026-12-20 23:34:26 [Prover] strategy.signals.momentum_signal#sign-of-trailing-return round 2: held - no counterexample in 4,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:34:26 [Prover] strategy.signals.momentum_signal#monotone-in-threshold round 2: attack started - deeper round 2: up to 4,000 inputs, aimed at untested inputs
+2026-12-20 23:34:37 [Prover] strategy.signals.momentum_signal#monotone-in-threshold round 2: held - no counterexample in 4,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:34:37 [Prover] strategy.signals.momentum_signal#scale-invariant round 2: attack started - deeper round 2: up to 4,000 inputs, aimed at untested inputs
+2026-12-20 23:34:48 [Prover] strategy.signals.momentum_signal#scale-invariant round 2: held - no counterexample in 4,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:34:48 [Prover] strategy.signals.register#returns-same-object round 2: attack started - deeper round 2: up to 4,000 inputs, aimed at untested inputs
+2026-12-20 23:34:51 [Prover] strategy.signals.register#returns-same-object round 2: held - no counterexample in 4,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:34:51 [Prover] strategy.signals.register#stored-under-exact-name round 2: attack started - deeper round 2: up to 4,000 inputs, aimed at untested inputs
+2026-12-20 23:34:53 [Prover] strategy.signals.register#stored-under-exact-name round 2: held - no counterexample in 4,000 inputs; covered 5 of 5 input categories
+2026-12-20 23:34:53 [Prover] strategy.signals.register#other-entries-untouched round 2: attack started - deeper round 2: up to 4,000 inputs, aimed at untested inputs
+2026-12-20 23:34:56 [Prover] strategy.signals.register#other-entries-untouched round 2: held - no counterexample in 4,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:34:56 [Prover] strategy.signals.register#last-registration-wins round 2: attack started - deeper round 2: up to 4,000 inputs, aimed at untested inputs
+2026-12-20 23:35:00 [Prover] strategy.signals.register#last-registration-wins round 2: held - no counterexample in 4,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:35:00 [Prover] strategy.signals.register#deferred-binding-keeps-own-name round 2: attack started - deeper round 2: up to 4,000 inputs, aimed at untested inputs
+2026-12-20 23:35:03 [Prover] strategy.signals.register#deferred-binding-keeps-own-name round 2: held - no counterexample in 4,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:35:03 [Prover] paper_trading.simulator.run_paper_trading#index-is-sorted-common-dates round 2: attack started - deeper round 2: up to 4,000 inputs, aimed at untested inputs
+2026-12-20 23:35:35 [Prover] paper_trading.simulator.run_paper_trading#index-is-sorted-common-dates round 2: held - no counterexample in 4,965 inputs; covered 5 of 5 input categories
+2026-12-20 23:35:35 [Prover] rag.ingest.chunk_text#no-text-dropped round 2: attack started - deeper round 2: up to 4,000 inputs, aimed at untested inputs
+2026-12-20 23:35:45 [Prover] rag.ingest.chunk_text#no-text-dropped round 2: held - no counterexample in 9,889 inputs; covered 5 of 5 input categories
+2026-12-20 23:35:45 [Prover] rag.ingest.chunk_text#chunks-are-clean-substrings round 2: attack started - deeper round 2: up to 4,000 inputs, aimed at untested inputs
+2026-12-20 23:35:52 [Prover] rag.ingest.chunk_text#chunks-are-clean-substrings round 2: held - no counterexample in 13,843 inputs; covered 4 of 4 input categories
+2026-12-20 23:35:52 [Prover] rag.ingest.chunk_text#chunks-respect-size-cap round 2: attack started - deeper round 2: up to 4,000 inputs, aimed at untested inputs
+2026-12-20 23:36:00 [Prover] rag.ingest.chunk_text#chunks-respect-size-cap round 2: held - no counterexample in 13,690 inputs; covered 5 of 5 input categories
+2026-12-20 23:36:00 [Prover] rag.ingest.chunk_text#first-and-last-content-kept round 2: attack started - deeper round 2: up to 4,000 inputs, aimed at untested inputs
+2026-12-20 23:36:07 [Prover] rag.ingest.chunk_text#first-and-last-content-kept round 2: held - no counterexample in 13,842 inputs; covered 5 of 5 input categories
+2026-12-20 23:36:07 [Prover] strategy.signals.get_signal#known-name-returns-stable-callable round 3: attack started - deeper round 3: up to 8,000 inputs, aimed at untested inputs
+2026-12-20 23:36:08 [Prover] strategy.signals.get_signal#known-name-returns-stable-callable round 3: held - no counterexample in 201 inputs; covered 4 of 4 input categories
+2026-12-20 23:36:08 [Prover] strategy.signals.get_signal#exact-match-no-normalisation round 3: attack started - deeper round 3: up to 8,000 inputs, aimed at untested inputs
+2026-12-20 23:36:09 [Prover] strategy.signals.get_signal#exact-match-no-normalisation round 3: held - no counterexample in 357 inputs; covered 4 of 4 input categories
+2026-12-20 23:36:09 [Prover] paper_trading.simulator.run_paper_trading#no-lookahead round 3: attack started - deeper round 3: up to 8,000 inputs, aimed at untested inputs
+2026-12-20 23:37:41 [Prover] paper_trading.simulator.run_paper_trading#no-lookahead round 3: held - no counterexample in 8,000 inputs; covered 5 of 5 input categories
+2026-12-20 23:37:41 [Prover] paper_trading.simulator.run_paper_trading#kill-switch-latches-flat round 3: attack started - deeper round 3: up to 8,000 inputs, aimed at untested inputs
+2026-12-20 23:38:49 [Prover] paper_trading.simulator.run_paper_trading#kill-switch-latches-flat round 3: held - no counterexample in 8,000 inputs; covered 5 of 5 input categories
+2026-12-20 23:38:49 [Prover] paper_trading.simulator.run_paper_trading#kill-switch-not-before-sixth-date round 3: attack started - deeper round 3: up to 8,000 inputs, aimed at untested inputs
+2026-12-20 23:39:35 [Prover] paper_trading.simulator.run_paper_trading#kill-switch-not-before-sixth-date round 3: held - no counterexample in 8,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:39:35 [Prover] paper_trading.simulator.run_paper_trading#constant-prices-no-gain round 3: attack started - deeper round 3: up to 8,000 inputs, aimed at untested inputs
+2026-12-20 23:40:26 [Prover] paper_trading.simulator.run_paper_trading#constant-prices-no-gain round 3: held - no counterexample in 8,000 inputs; covered 5 of 5 input categories
+2026-12-20 23:40:26 [Prover] strategy.risk.apply_stop_loss#only-keeps-or-zeroes round 3: attack started - deeper round 3: up to 8,000 inputs, aimed at untested inputs
+2026-12-20 23:40:40 [Prover] strategy.risk.apply_stop_loss#only-keeps-or-zeroes round 3: held - no counterexample in 8,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:40:40 [Prover] strategy.risk.apply_stop_loss#zeroed-only-after-real-drawdown round 3: attack started - deeper round 3: up to 8,000 inputs, aimed at untested inputs
+2026-12-20 23:40:55 [Prover] strategy.risk.apply_stop_loss#zeroed-only-after-real-drawdown round 3: held - no counterexample in 8,000 inputs; covered 5 of 5 input categories
+2026-12-20 23:40:55 [Prover] strategy.risk.apply_stop_loss#fires-on-first-breach round 3: attack started - deeper round 3: up to 8,000 inputs, aimed at untested inputs
+2026-12-20 23:41:09 [Prover] strategy.risk.apply_stop_loss#fires-on-first-breach round 3: held - no counterexample in 8,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:41:09 [Prover] strategy.risk.apply_stop_loss#no-lookahead round 3: attack started - deeper round 3: up to 8,000 inputs, aimed at untested inputs
+2026-12-20 23:41:29 [Prover] strategy.risk.apply_stop_loss#no-lookahead round 3: held - no counterexample in 8,000 inputs; covered 5 of 5 input categories
+2026-12-20 23:41:29 [Prover] paper_trading.simulator.SimulatedBroker.submit_order#position-value-hits-target round 3: attack started - deeper round 3: up to 8,000 inputs, aimed at untested inputs
+2026-12-20 23:41:36 [Prover] paper_trading.simulator.SimulatedBroker.submit_order#position-value-hits-target round 3: held - no counterexample in 8,000 inputs; covered 5 of 5 input categories
+2026-12-20 23:41:36 [Prover] paper_trading.simulator.SimulatedBroker.submit_order#value-conserved-at-fill-price round 3: attack started - deeper round 3: up to 8,000 inputs, aimed at untested inputs
+2026-12-20 23:41:44 [Prover] paper_trading.simulator.SimulatedBroker.submit_order#value-conserved-at-fill-price round 3: held - no counterexample in 8,000 inputs; covered 5 of 5 input categories
+2026-12-20 23:41:44 [Prover] paper_trading.simulator.SimulatedBroker.submit_order#fill-log-consistent round 3: attack started - deeper round 3: up to 8,000 inputs, aimed at untested inputs
+2026-12-20 23:41:52 [Prover] paper_trading.simulator.SimulatedBroker.submit_order#fill-log-consistent round 3: held - no counterexample in 8,000 inputs; covered 5 of 5 input categories
+2026-12-20 23:41:52 [Prover] paper_trading.simulator.SimulatedBroker.submit_order#repeat-order-is-hold round 3: attack started - deeper round 3: up to 8,000 inputs, aimed at untested inputs
+2026-12-20 23:42:00 [Prover] paper_trading.simulator.SimulatedBroker.submit_order#repeat-order-is-hold round 3: held - no counterexample in 8,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:42:00 [Prover] paper_trading.simulator.SimulatedBroker.submit_order#weight-sign-mirror round 3: attack started - deeper round 3: up to 8,000 inputs, aimed at untested inputs
+2026-12-20 23:42:07 [Prover] paper_trading.simulator.SimulatedBroker.submit_order#weight-sign-mirror round 3: held - no counterexample in 8,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:42:08 [Prover] strategy.backtest.run_backtest#no-lookahead-on-data round 3: attack started - deeper round 3: up to 8,000 inputs, aimed at untested inputs
+2026-12-20 23:42:38 [Prover] strategy.backtest.run_backtest#no-lookahead-on-data round 3: held - no counterexample in 8,000 inputs; covered 5 of 5 input categories
+2026-12-20 23:42:38 [Prover] strategy.backtest.run_backtest#signal-acts-next-day round 3: attack started - deeper round 3: up to 8,000 inputs, aimed at untested inputs
+2026-12-20 23:43:08 [Prover] strategy.backtest.run_backtest#signal-acts-next-day round 3: held - no counterexample in 8,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:43:08 [Prover] strategy.backtest.run_backtest#higher-cost-never-helps round 3: attack started - deeper round 3: up to 8,000 inputs, aimed at untested inputs
+2026-12-20 23:43:37 [Prover] strategy.backtest.run_backtest#higher-cost-never-helps round 3: held - no counterexample in 8,000 inputs; covered 5 of 5 input categories
+2026-12-20 23:43:37 [Prover] strategy.backtest.run_backtest#result-shapes-and-bounds round 3: attack started - deeper round 3: up to 8,000 inputs, aimed at untested inputs
+2026-12-20 23:43:58 [Prover] strategy.backtest.run_backtest#result-shapes-and-bounds round 3: held - no counterexample in 8,000 inputs; covered 5 of 5 input categories
+2026-12-20 23:43:58 [Prover] strategy.backtest.run_backtest#mirror-signal round 3: attack started - deeper round 3: up to 8,000 inputs, aimed at untested inputs
+2026-12-20 23:44:26 [Prover] strategy.backtest.run_backtest#mirror-signal round 3: held - no counterexample in 8,000 inputs; covered 5 of 5 input categories
+2026-12-20 23:44:26 [Prover] strategy.backtest.run_backtest#flat-price-never-profits round 3: attack started - deeper round 3: up to 8,000 inputs, aimed at untested inputs
+2026-12-20 23:44:45 [Prover] strategy.backtest.run_backtest#flat-price-never-profits round 3: held - no counterexample in 8,000 inputs; covered 5 of 5 input categories
+2026-12-20 23:44:45 [Prover] paper_trading.simulator.SimulatedBroker.portfolio_value#no-holdings-equals-cash round 3: attack started - deeper round 3: up to 8,000 inputs, aimed at untested inputs
+2026-12-20 23:44:52 [Prover] paper_trading.simulator.SimulatedBroker.portfolio_value#no-holdings-equals-cash round 3: held - no counterexample in 8,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:44:52 [Prover] paper_trading.simulator.SimulatedBroker.portfolio_value#unpriced-worth-zero-extra-prices-ignored round 3: attack started - deeper round 3: up to 8,000 inputs, aimed at untested inputs
+2026-12-20 23:45:01 [Prover] paper_trading.simulator.SimulatedBroker.portfolio_value#unpriced-worth-zero-extra-prices-ignored round 3: held - no counterexample in 8,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:45:01 [Prover] paper_trading.simulator.SimulatedBroker.portfolio_value#price-change-scales-by-shares round 3: attack started - deeper round 3: up to 8,000 inputs, aimed at untested inputs
+2026-12-20 23:45:11 [Prover] paper_trading.simulator.SimulatedBroker.portfolio_value#price-change-scales-by-shares round 3: held - no counterexample in 8,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:45:11 [Prover] paper_trading.simulator.SimulatedBroker.portfolio_value#cash-shift-passes-through round 3: attack started - deeper round 3: up to 8,000 inputs, aimed at untested inputs
+2026-12-20 23:45:20 [Prover] paper_trading.simulator.SimulatedBroker.portfolio_value#cash-shift-passes-through round 3: held - no counterexample in 8,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:45:20 [Prover] paper_trading.simulator.SimulatedBroker.portfolio_value#read-only-and-repeatable round 3: attack started - deeper round 3: up to 8,000 inputs, aimed at untested inputs
+2026-12-20 23:45:29 [Prover] paper_trading.simulator.SimulatedBroker.portfolio_value#read-only-and-repeatable round 3: held - no counterexample in 8,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:45:29 [Prover] paper_trading.simulator.SimulatedBroker.portfolio_value#holdings-order-irrelevant round 3: attack started - deeper round 3: up to 8,000 inputs, aimed at untested inputs
+2026-12-20 23:45:39 [Prover] paper_trading.simulator.SimulatedBroker.portfolio_value#holdings-order-irrelevant round 3: held - no counterexample in 8,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:45:39 [Prover] strategy.signals.get_signal#unknown-name-raises-valueerror round 3: attack started - deeper round 3: up to 8,000 inputs, aimed at untested inputs
+2026-12-20 23:45:43 [Prover] strategy.signals.get_signal#unknown-name-raises-valueerror round 3: held - no counterexample in 8,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:45:43 [Prover] strategy.signals.get_signal#lookups-have-no-side-effects round 3: attack started - deeper round 3: up to 8,000 inputs, aimed at untested inputs
+2026-12-20 23:45:51 [Prover] strategy.signals.get_signal#lookups-have-no-side-effects round 3: held - no counterexample in 8,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:45:52 [Prover] strategy.backtest.print_report#returns-none-fixed-line-layout round 3: attack started - deeper round 3: up to 8,000 inputs, aimed at untested inputs
+2026-12-20 23:45:59 [Prover] strategy.backtest.print_report#returns-none-fixed-line-layout round 3: held - no counterexample in 8,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:45:59 [Prover] strategy.backtest.print_report#header-names-ticker-then-signal round 3: attack started - deeper round 3: up to 8,000 inputs, aimed at untested inputs
+2026-12-20 23:46:05 [Prover] strategy.backtest.print_report#header-names-ticker-then-signal round 3: held - no counterexample in 8,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:46:06 [Prover] strategy.backtest.print_report#percent-fields-round-to-value round 3: attack started - deeper round 3: up to 8,000 inputs, aimed at untested inputs
+2026-12-20 23:46:13 [Prover] strategy.backtest.print_report#percent-fields-round-to-value round 3: held - no counterexample in 8,000 inputs; covered 5 of 5 input categories
+2026-12-20 23:46:13 [Prover] strategy.backtest.print_report#sharpe-shown-to-two-decimals round 3: attack started - deeper round 3: up to 8,000 inputs, aimed at untested inputs
+2026-12-20 23:46:21 [Prover] strategy.backtest.print_report#sharpe-shown-to-two-decimals round 3: held - no counterexample in 8,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:46:21 [Prover] strategy.backtest.print_report#trade-count-printed-exactly round 3: attack started - deeper round 3: up to 8,000 inputs, aimed at untested inputs
+2026-12-20 23:46:27 [Prover] strategy.backtest.print_report#trade-count-printed-exactly round 3: held - no counterexample in 8,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:46:27 [Prover] strategy.risk.apply_position_limits#output-within-cap round 3: attack started - deeper round 3: up to 8,000 inputs, aimed at untested inputs
+2026-12-20 23:46:40 [Prover] strategy.risk.apply_position_limits#output-within-cap round 3: held - no counterexample in 8,000 inputs; covered 5 of 5 input categories
+2026-12-20 23:46:40 [Prover] strategy.risk.apply_position_limits#inside-unchanged-outside-on-bound round 3: attack started - deeper round 3: up to 8,000 inputs, aimed at untested inputs
+2026-12-20 23:46:53 [Prover] strategy.risk.apply_position_limits#inside-unchanged-outside-on-bound round 3: held - no counterexample in 8,000 inputs; covered 5 of 5 input categories
+2026-12-20 23:46:53 [Prover] strategy.risk.apply_position_limits#sign-symmetry round 3: attack started - deeper round 3: up to 8,000 inputs, aimed at untested inputs
+2026-12-20 23:47:09 [Prover] strategy.risk.apply_position_limits#sign-symmetry round 3: held - no counterexample in 8,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:47:09 [Prover] strategy.risk.apply_position_limits#tightening-composes round 3: attack started - deeper round 3: up to 8,000 inputs, aimed at untested inputs
+2026-12-20 23:47:31 [Prover] strategy.risk.apply_position_limits#tightening-composes round 3: held - no counterexample in 8,000 inputs; covered 5 of 5 input categories
+2026-12-20 23:47:31 [Prover] strategy.risk.apply_position_limits#input-not-mutated round 3: attack started - deeper round 3: up to 8,000 inputs, aimed at untested inputs
+2026-12-20 23:47:44 [Prover] strategy.risk.apply_position_limits#input-not-mutated round 3: held - no counterexample in 8,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:47:44 [Prover] strategy.risk.check_kill_switch#breach-latches-after-appending round 3: attack started - deeper round 3: up to 8,000 inputs, aimed at untested inputs
+2026-12-20 23:47:56 [Prover] strategy.risk.check_kill_switch#breach-latches-after-appending round 3: held - no counterexample in 8,000 inputs; covered 5 of 5 input categories
+2026-12-20 23:47:56 [Prover] strategy.risk.check_kill_switch#tighter-limit-fires-at-least-as-often round 3: attack started - deeper round 3: up to 8,000 inputs, aimed at untested inputs
+2026-12-20 23:48:06 [Prover] strategy.risk.check_kill_switch#tighter-limit-fires-at-least-as-often round 3: held - no counterexample in 8,000 inputs; covered 5 of 5 input categories
+2026-12-20 23:48:06 [Prover] strategy.risk.check_kill_switch#non-decreasing-curve-never-fires round 3: attack started - deeper round 3: up to 8,000 inputs, aimed at untested inputs
+2026-12-20 23:48:15 [Prover] strategy.risk.check_kill_switch#non-decreasing-curve-never-fires round 3: held - no counterexample in 8,000 inputs; covered 5 of 5 input categories
+2026-12-20 23:48:15 [Prover] strategy.risk.check_kill_switch#clear-breach-is-detected round 3: attack started - deeper round 3: up to 8,000 inputs, aimed at untested inputs
+2026-12-20 23:48:26 [Prover] strategy.risk.check_kill_switch#clear-breach-is-detected round 3: held - no counterexample in 8,000 inputs; covered 5 of 5 input categories
+2026-12-20 23:48:26 [Prover] strategy.risk.check_kill_switch#power-of-two-scale-invariant round 3: attack started - deeper round 3: up to 8,000 inputs, aimed at untested inputs
+2026-12-20 23:48:38 [Prover] strategy.risk.check_kill_switch#power-of-two-scale-invariant round 3: held - no counterexample in 8,000 inputs; covered 5 of 5 input categories
+2026-12-20 23:48:38 [Prover] strategy.risk.size_position#preserves-index round 3: attack started - deeper round 3: up to 8,000 inputs, aimed at untested inputs
+2026-12-20 23:49:01 [Prover] strategy.risk.size_position#preserves-index round 3: held - no counterexample in 8,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:49:01 [Prover] strategy.risk.size_position#finite-output round 3: attack started - deeper round 3: up to 8,000 inputs, aimed at untested inputs
+2026-12-20 23:49:24 [Prover] strategy.risk.size_position#finite-output round 3: held - no counterexample in 8,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:49:24 [Prover] strategy.risk.size_position#respects-position-cap round 3: attack started - deeper round 3: up to 8,000 inputs, aimed at untested inputs
+2026-12-20 23:49:48 [Prover] strategy.risk.size_position#respects-position-cap round 3: held - no counterexample in 8,000 inputs; covered 5 of 5 input categories
+2026-12-20 23:49:48 [Prover] strategy.risk.size_position#never-flips-signal-direction round 3: attack started - deeper round 3: up to 8,000 inputs, aimed at untested inputs
+2026-12-20 23:50:12 [Prover] strategy.risk.size_position#never-flips-signal-direction round 3: held - no counterexample in 8,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:50:12 [Prover] strategy.risk.size_position#no-lookahead round 3: attack started - deeper round 3: up to 8,000 inputs, aimed at untested inputs
+2026-12-20 23:50:46 [Prover] strategy.risk.size_position#no-lookahead round 3: held - no counterexample in 8,000 inputs; covered 5 of 5 input categories
+2026-12-20 23:50:46 [Prover] strategy.risk.size_position#price-scale-invariant round 3: attack started - deeper round 3: up to 8,000 inputs, aimed at untested inputs
+2026-12-20 23:51:19 [Prover] strategy.risk.size_position#price-scale-invariant round 3: held - no counterexample in 8,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:51:19 [Prover] strategy.risk.volatility_target_weight#capped-at-one-no-nan-same-index round 3: attack started - deeper round 3: up to 8,000 inputs, aimed at untested inputs
+2026-12-20 23:51:33 [Prover] strategy.risk.volatility_target_weight#capped-at-one-no-nan-same-index round 3: held - no counterexample in 8,000 inputs; covered 5 of 5 input categories
+2026-12-20 23:51:33 [Prover] strategy.risk.volatility_target_weight#no-lookahead round 3: attack started - deeper round 3: up to 8,000 inputs, aimed at untested inputs
+2026-12-20 23:51:51 [Prover] strategy.risk.volatility_target_weight#no-lookahead round 3: held - no counterexample in 8,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:51:51 [Prover] strategy.risk.volatility_target_weight#zero-when-vol-undefined-or-flat round 3: attack started - deeper round 3: up to 8,000 inputs, aimed at untested inputs
+2026-12-20 23:52:05 [Prover] strategy.risk.volatility_target_weight#zero-when-vol-undefined-or-flat round 3: held - no counterexample in 8,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:52:05 [Prover] strategy.risk.volatility_target_weight#monotone-in-target-vol round 3: attack started - deeper round 3: up to 8,000 inputs, aimed at untested inputs
+2026-12-20 23:52:22 [Prover] strategy.risk.volatility_target_weight#monotone-in-target-vol round 3: held - no counterexample in 8,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:52:22 [Prover] strategy.risk.volatility_target_weight#higher-vol-smaller-weight round 3: attack started - deeper round 3: up to 8,000 inputs, aimed at untested inputs
+2026-12-20 23:52:40 [Prover] strategy.risk.volatility_target_weight#higher-vol-smaller-weight round 3: held - no counterexample in 8,000 inputs; covered 5 of 5 input categories
+2026-12-20 23:52:40 [Prover] strategy.risk.volatility_target_weight#sign-flip-invariant round 3: attack started - deeper round 3: up to 8,000 inputs, aimed at untested inputs
+2026-12-20 23:52:58 [Prover] strategy.risk.volatility_target_weight#sign-flip-invariant round 3: held - no counterexample in 8,000 inputs; covered 5 of 5 input categories
+2026-12-20 23:52:58 [Prover] strategy.signals.dual_moving_average_signal#shape-and-values round 3: attack started - deeper round 3: up to 8,000 inputs, aimed at untested inputs
+2026-12-20 23:53:13 [Prover] strategy.signals.dual_moving_average_signal#shape-and-values round 3: held - no counterexample in 8,000 inputs; covered 5 of 5 input categories
+2026-12-20 23:53:13 [Prover] strategy.signals.dual_moving_average_signal#flat-during-warmup round 3: attack started - deeper round 3: up to 8,000 inputs, aimed at untested inputs
+2026-12-20 23:53:27 [Prover] strategy.signals.dual_moving_average_signal#flat-during-warmup round 3: held - no counterexample in 8,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:53:27 [Prover] strategy.signals.dual_moving_average_signal#no-lookahead round 3: attack started - deeper round 3: up to 8,000 inputs, aimed at untested inputs
+2026-12-20 23:53:49 [Prover] strategy.signals.dual_moving_average_signal#no-lookahead round 3: held - no counterexample in 8,000 inputs; covered 5 of 5 input categories
+2026-12-20 23:53:49 [Prover] strategy.signals.dual_moving_average_signal#swap-windows-negates round 3: attack started - deeper round 3: up to 8,000 inputs, aimed at untested inputs
+2026-12-20 23:54:09 [Prover] strategy.signals.dual_moving_average_signal#swap-windows-negates round 3: held - no counterexample in 8,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:54:09 [Prover] strategy.signals.dual_moving_average_signal#mirror-prices-negates round 3: attack started - deeper round 3: up to 8,000 inputs, aimed at untested inputs
+2026-12-20 23:54:30 [Prover] strategy.signals.dual_moving_average_signal#mirror-prices-negates round 3: held - no counterexample in 8,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:54:30 [Prover] strategy.signals.dual_moving_average_signal#trend-direction round 3: attack started - deeper round 3: up to 8,000 inputs, aimed at untested inputs
+2026-12-20 23:54:44 [Prover] strategy.signals.dual_moving_average_signal#trend-direction round 3: held - no counterexample in 8,000 inputs; covered 5 of 5 input categories
+2026-12-20 23:54:44 [Prover] strategy.signals.mean_reversion_signal#positions-are-valid-and-aligned round 3: attack started - deeper round 3: up to 8,000 inputs, aimed at untested inputs
+2026-12-20 23:55:25 [Prover] strategy.signals.mean_reversion_signal#positions-are-valid-and-aligned round 3: held - no counterexample in 8,000 inputs; covered 5 of 5 input categories
+2026-12-20 23:55:25 [Prover] strategy.signals.mean_reversion_signal#flat-during-warmup round 3: attack started - deeper round 3: up to 8,000 inputs, aimed at untested inputs
+2026-12-20 23:56:02 [Prover] strategy.signals.mean_reversion_signal#flat-during-warmup round 3: held - no counterexample in 8,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:56:02 [Prover] strategy.signals.mean_reversion_signal#no-lookahead round 3: attack started - deeper round 3: up to 8,000 inputs, aimed at untested inputs
+2026-12-20 23:56:44 [Prover] strategy.signals.mean_reversion_signal#no-lookahead round 3: held - no counterexample in 8,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:56:44 [Prover] strategy.signals.mean_reversion_signal#mirror-prices-mirror-positions round 3: attack started - deeper round 3: up to 8,000 inputs, aimed at untested inputs
+2026-12-20 23:57:28 [Prover] strategy.signals.mean_reversion_signal#mirror-prices-mirror-positions round 3: held - no counterexample in 8,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:57:28 [Prover] strategy.signals.mean_reversion_signal#fades-side-of-trailing-mean round 3: attack started - deeper round 3: up to 8,000 inputs, aimed at untested inputs
+2026-12-20 23:58:10 [Prover] strategy.signals.mean_reversion_signal#fades-side-of-trailing-mean round 3: held - no counterexample in 8,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:58:10 [Prover] strategy.signals.mean_reversion_signal#higher-threshold-only-removes-positions round 3: attack started - deeper round 3: up to 8,000 inputs, aimed at untested inputs
+2026-12-20 23:59:00 [Prover] strategy.signals.mean_reversion_signal#higher-threshold-only-removes-positions round 3: held - no counterexample in 8,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:59:00 [Prover] strategy.signals.momentum_signal#values-in-range-same-index round 3: attack started - deeper round 3: up to 8,000 inputs, aimed at untested inputs
+2026-12-20 23:59:19 [Prover] strategy.signals.momentum_signal#values-in-range-same-index round 3: held - no counterexample in 8,000 inputs; covered 5 of 5 input categories
+2026-12-20 23:59:19 [Prover] strategy.signals.momentum_signal#flat-during-warmup round 3: attack started - deeper round 3: up to 8,000 inputs, aimed at untested inputs
+2026-12-20 23:59:35 [Prover] strategy.signals.momentum_signal#flat-during-warmup round 3: held - no counterexample in 8,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:59:35 [Prover] strategy.signals.momentum_signal#no-lookahead round 3: attack started - deeper round 3: up to 8,000 inputs, aimed at untested inputs
+2026-12-20 23:59:57 [Prover] strategy.signals.momentum_signal#no-lookahead round 3: held - no counterexample in 8,000 inputs; covered 4 of 4 input categories
+2026-12-20 23:59:57 [Prover] strategy.signals.momentum_signal#sign-of-trailing-return round 3: attack started - deeper round 3: up to 8,000 inputs, aimed at untested inputs
+2026-12-21 00:00:12 [Prover] strategy.signals.momentum_signal#sign-of-trailing-return round 3: held - no counterexample in 8,000 inputs; covered 4 of 4 input categories
+2026-12-21 00:00:13 [Prover] strategy.signals.momentum_signal#monotone-in-threshold round 3: attack started - deeper round 3: up to 8,000 inputs, aimed at untested inputs
+2026-12-21 00:00:33 [Prover] strategy.signals.momentum_signal#monotone-in-threshold round 3: held - no counterexample in 8,000 inputs; covered 4 of 4 input categories
+2026-12-21 00:00:33 [Prover] strategy.signals.momentum_signal#scale-invariant round 3: attack started - deeper round 3: up to 8,000 inputs, aimed at untested inputs
+2026-12-21 00:00:57 [Prover] strategy.signals.momentum_signal#scale-invariant round 3: held - no counterexample in 8,000 inputs; covered 4 of 4 input categories
+2026-12-21 00:00:57 [Prover] strategy.signals.register#returns-same-object round 3: attack started - deeper round 3: up to 8,000 inputs, aimed at untested inputs
+2026-12-21 00:01:01 [Prover] strategy.signals.register#returns-same-object round 3: held - no counterexample in 8,000 inputs; covered 4 of 4 input categories
+2026-12-21 00:01:01 [Prover] strategy.signals.register#stored-under-exact-name round 3: attack started - deeper round 3: up to 8,000 inputs, aimed at untested inputs
+2026-12-21 00:01:06 [Prover] strategy.signals.register#stored-under-exact-name round 3: held - no counterexample in 8,000 inputs; covered 5 of 5 input categories
+2026-12-21 00:01:06 [Prover] strategy.signals.register#other-entries-untouched round 3: attack started - deeper round 3: up to 8,000 inputs, aimed at untested inputs
+2026-12-21 00:01:12 [Prover] strategy.signals.register#other-entries-untouched round 3: held - no counterexample in 8,000 inputs; covered 4 of 4 input categories
+2026-12-21 00:01:12 [Prover] strategy.signals.register#last-registration-wins round 3: attack started - deeper round 3: up to 8,000 inputs, aimed at untested inputs
+2026-12-21 00:01:18 [Prover] strategy.signals.register#last-registration-wins round 3: held - no counterexample in 8,000 inputs; covered 4 of 4 input categories
+2026-12-21 00:01:18 [Prover] strategy.signals.register#deferred-binding-keeps-own-name round 3: attack started - deeper round 3: up to 8,000 inputs, aimed at untested inputs
+2026-12-21 00:01:23 [Prover] strategy.signals.register#deferred-binding-keeps-own-name round 3: held - no counterexample in 8,000 inputs; covered 4 of 4 input categories
+2026-12-21 00:01:23 [Prover] paper_trading.simulator.run_paper_trading#index-is-sorted-common-dates round 3: attack started - deeper round 3: up to 8,000 inputs, aimed at untested inputs
+2026-12-21 00:02:32 [Prover] paper_trading.simulator.run_paper_trading#index-is-sorted-common-dates round 3: held - no counterexample in 9,922 inputs; covered 5 of 5 input categories
+2026-12-21 00:02:32 [Prover] rag.ingest.chunk_text#no-text-dropped round 3: attack started - deeper round 3: up to 8,000 inputs, aimed at untested inputs
+2026-12-21 00:02:50 [Prover] rag.ingest.chunk_text#no-text-dropped round 3: broken (counterexample found) - after 14,287 inputs, fails on {'text': 'aaaaaaaaaa\n\naaaaaaaaaaaaaaaa\naaaaaaaaaaaaaaaaaaaaaaaaa\na\n', 'size': 54, 'overlap': 24} with AssertionError: ('aaaaaaaaaa\n\naaaaaaaaaaaaaaaa\naaaaaaaaaaaaaaaaaaaaaaaaa\na\n', 54, 24, [29], ['aaaaaaaaaa\n\naaaaaaaaaaaaaaaa', 'aaaaaaaaaaaaaaaaaaaaaaaa\na'])
+2026-12-21 00:03:11 [Triage] rag.ingest.chunk_text#no-text-dropped round 3: broken (counterexample found) - REAL_BUG: The docstring calls `chunk_text` an "overlapping character-window chunker", and the code's own comment says it advances by "window length minus overlap". Both mean each chunk should start inside the previous chunk, so no text is left out between chunks. Tracing this input (n = 57, size = 54, overlap = 24): the first window is text[0:54]. The paragraph-break search finds no usable "\n\n" (idx 10 is not > 27) and no ". ". It then finds "\n" at idx 28, which is > 27, so the window shrinks to text[0:29], indices 0..28. Then `step = len(window) - overlap = 29 - 24 = 5`. The guard `step > overlap * 0.25` (5 > 6) is false, so the code uses the fallback `start += size - overlap` = 30. The next window starts at index 30, so the 'a' at index 29 is in neither chunk. The second chunk is 'aaaaaaaaaaaaaaaaaaaaaaaa\na' (text[30:56]). So the fallback in the last line of the loop, which ignores the shrunk window length, jumps past the end of the window it just emitted. Consecutive chunks then have a gap instead of an overlap, and real content is silently dropped. The input is ordinary text with valid size and overlap (0 <= overlap < size), and the check correctly maps each chunk back to its position in the text.
+2026-12-21 00:03:11 [Prover] rag.ingest.chunk_text#chunks-respect-size-cap round 3: attack started - deeper round 3: up to 8,000 inputs, aimed at untested inputs
+2026-12-21 00:03:26 [Prover] rag.ingest.chunk_text#chunks-respect-size-cap round 3: held - no counterexample in 28,595 inputs; covered 5 of 5 input categories
+2026-12-21 00:03:26 [Prover] rag.ingest.chunk_text#first-and-last-content-kept round 3: attack started - deeper round 3: up to 8,000 inputs, aimed at untested inputs
+2026-12-21 00:03:42 [Prover] rag.ingest.chunk_text#first-and-last-content-kept round 3: held - no counterexample in 28,363 inputs; covered 5 of 5 input categories
+2026-12-21 00:03:42 [Prover] rag.ingest.chunk_text#chunks-are-clean-substrings round 3: attack started - deeper round 3: up to 8,000 inputs, aimed at untested inputs
+2026-12-21 00:03:59 [Prover] rag.ingest.chunk_text#chunks-are-clean-substrings round 3: held - no counterexample in 28,160 inputs; covered 4 of 4 input categories
+2026-12-21 00:03:59 [Prover] strategy.signals.get_signal#known-name-returns-stable-callable round 4: attack started - deeper round 4: up to 16,000 inputs, aimed at untested inputs
+2026-12-21 00:04:00 [Prover] strategy.signals.get_signal#known-name-returns-stable-callable round 4: held - no counterexample in 201 inputs; covered 4 of 4 input categories
+2026-12-21 00:04:00 [Prover] strategy.signals.get_signal#exact-match-no-normalisation round 4: attack started - deeper round 4: up to 16,000 inputs, aimed at untested inputs
+2026-12-21 00:04:01 [Prover] strategy.signals.get_signal#exact-match-no-normalisation round 4: held - no counterexample in 357 inputs; covered 4 of 4 input categories
+2026-12-21 00:04:01 [Prover] paper_trading.simulator.run_paper_trading#no-lookahead round 4: attack started - deeper round 4: up to 16,000 inputs, aimed at untested inputs
+2026-12-21 00:07:24 [Prover] paper_trading.simulator.run_paper_trading#no-lookahead round 4: held - no counterexample in 16,000 inputs; covered 5 of 5 input categories
+2026-12-21 00:07:24 [Prover] paper_trading.simulator.run_paper_trading#kill-switch-latches-flat round 4: attack started - deeper round 4: up to 16,000 inputs, aimed at untested inputs
+2026-12-21 00:09:56 [Prover] paper_trading.simulator.run_paper_trading#kill-switch-latches-flat round 4: held - no counterexample in 16,000 inputs; covered 5 of 5 input categories
+2026-12-21 00:09:56 [Prover] paper_trading.simulator.run_paper_trading#kill-switch-not-before-sixth-date round 4: attack started - deeper round 4: up to 16,000 inputs, aimed at untested inputs
+2026-12-21 00:11:35 [Prover] paper_trading.simulator.run_paper_trading#kill-switch-not-before-sixth-date round 4: held - no counterexample in 16,000 inputs; covered 4 of 4 input categories
+2026-12-21 00:11:35 [Prover] paper_trading.simulator.run_paper_trading#constant-prices-no-gain round 4: attack started - deeper round 4: up to 16,000 inputs, aimed at untested inputs
+2026-12-21 00:13:18 [Prover] paper_trading.simulator.run_paper_trading#constant-prices-no-gain round 4: held - no counterexample in 16,000 inputs; covered 5 of 5 input categories
+2026-12-21 00:13:19 [Prover] strategy.risk.apply_stop_loss#only-keeps-or-zeroes round 4: attack started - deeper round 4: up to 16,000 inputs, aimed at untested inputs
+2026-12-21 00:13:44 [Prover] strategy.risk.apply_stop_loss#only-keeps-or-zeroes round 4: held - no counterexample in 16,000 inputs; covered 4 of 4 input categories
+2026-12-21 00:13:44 [Prover] strategy.risk.apply_stop_loss#zeroed-only-after-real-drawdown round 4: attack started - deeper round 4: up to 16,000 inputs, aimed at untested inputs
+2026-12-21 00:14:10 [Prover] strategy.risk.apply_stop_loss#zeroed-only-after-real-drawdown round 4: held - no counterexample in 16,000 inputs; covered 5 of 5 input categories
+2026-12-21 00:14:10 [Prover] strategy.risk.apply_stop_loss#fires-on-first-breach round 4: attack started - deeper round 4: up to 16,000 inputs, aimed at untested inputs
+2026-12-21 00:14:39 [Prover] strategy.risk.apply_stop_loss#fires-on-first-breach round 4: held - no counterexample in 16,000 inputs; covered 4 of 4 input categories
+2026-12-21 00:14:39 [Prover] strategy.risk.apply_stop_loss#no-lookahead round 4: attack started - deeper round 4: up to 16,000 inputs, aimed at untested inputs
+2026-12-21 00:15:22 [Prover] strategy.risk.apply_stop_loss#no-lookahead round 4: held - no counterexample in 16,000 inputs; covered 5 of 5 input categories
+2026-12-21 00:15:23 [Prover] paper_trading.simulator.SimulatedBroker.submit_order#position-value-hits-target round 4: attack started - deeper round 4: up to 16,000 inputs, aimed at untested inputs
+2026-12-21 00:15:39 [Prover] paper_trading.simulator.SimulatedBroker.submit_order#position-value-hits-target round 4: held - no counterexample in 16,000 inputs; covered 5 of 5 input categories
+2026-12-21 00:15:39 [Prover] paper_trading.simulator.SimulatedBroker.submit_order#value-conserved-at-fill-price round 4: attack started - deeper round 4: up to 16,000 inputs, aimed at untested inputs
+2026-12-21 00:15:54 [Prover] paper_trading.simulator.SimulatedBroker.submit_order#value-conserved-at-fill-price round 4: held - no counterexample in 16,000 inputs; covered 5 of 5 input categories
+2026-12-21 00:15:54 [Prover] paper_trading.simulator.SimulatedBroker.submit_order#fill-log-consistent round 4: attack started - deeper round 4: up to 16,000 inputs, aimed at untested inputs
+2026-12-21 00:16:10 [Prover] paper_trading.simulator.SimulatedBroker.submit_order#fill-log-consistent round 4: held - no counterexample in 16,000 inputs; covered 5 of 5 input categories
+2026-12-21 00:16:10 [Prover] paper_trading.simulator.SimulatedBroker.submit_order#repeat-order-is-hold round 4: attack started - deeper round 4: up to 16,000 inputs, aimed at untested inputs
+2026-12-21 00:16:25 [Prover] paper_trading.simulator.SimulatedBroker.submit_order#repeat-order-is-hold round 4: held - no counterexample in 16,000 inputs; covered 4 of 4 input categories
+2026-12-21 00:16:25 [Prover] paper_trading.simulator.SimulatedBroker.submit_order#weight-sign-mirror round 4: attack started - deeper round 4: up to 16,000 inputs, aimed at untested inputs
+2026-12-21 00:16:40 [Prover] paper_trading.simulator.SimulatedBroker.submit_order#weight-sign-mirror round 4: held - no counterexample in 16,000 inputs; covered 4 of 4 input categories
+2026-12-21 00:16:40 [Prover] strategy.backtest.run_backtest#no-lookahead-on-data round 4: attack started - deeper round 4: up to 16,000 inputs, aimed at untested inputs
+2026-12-21 00:17:41 [Prover] strategy.backtest.run_backtest#no-lookahead-on-data round 4: held - no counterexample in 16,000 inputs; covered 5 of 5 input categories
+2026-12-21 00:17:41 [Prover] strategy.backtest.run_backtest#signal-acts-next-day round 4: attack started - deeper round 4: up to 16,000 inputs, aimed at untested inputs
+2026-12-21 00:18:43 [Prover] strategy.backtest.run_backtest#signal-acts-next-day round 4: held - no counterexample in 16,000 inputs; covered 4 of 4 input categories
+2026-12-21 00:18:43 [Prover] strategy.backtest.run_backtest#higher-cost-never-helps round 4: attack started - deeper round 4: up to 16,000 inputs, aimed at untested inputs
+2026-12-21 00:19:38 [Prover] strategy.backtest.run_backtest#higher-cost-never-helps round 4: held - no counterexample in 16,000 inputs; covered 5 of 5 input categories
+2026-12-21 00:19:38 [Prover] strategy.backtest.run_backtest#result-shapes-and-bounds round 4: attack started - deeper round 4: up to 16,000 inputs, aimed at untested inputs
+2026-12-21 00:20:20 [Prover] strategy.backtest.run_backtest#result-shapes-and-bounds round 4: held - no counterexample in 16,000 inputs; covered 5 of 5 input categories
+2026-12-21 00:20:20 [Prover] strategy.backtest.run_backtest#mirror-signal round 4: attack started - deeper round 4: up to 16,000 inputs, aimed at untested inputs
+2026-12-21 00:21:16 [Prover] strategy.backtest.run_backtest#mirror-signal round 4: held - no counterexample in 16,000 inputs; covered 5 of 5 input categories
+2026-12-21 00:21:16 [Prover] strategy.backtest.run_backtest#flat-price-never-profits round 4: attack started - deeper round 4: up to 16,000 inputs, aimed at untested inputs
+2026-12-21 00:21:54 [Prover] strategy.backtest.run_backtest#flat-price-never-profits round 4: held - no counterexample in 16,000 inputs; covered 5 of 5 input categories
+2026-12-21 00:21:54 [Prover] paper_trading.simulator.SimulatedBroker.portfolio_value#no-holdings-equals-cash round 4: attack started - deeper round 4: up to 16,000 inputs, aimed at untested inputs
+2026-12-21 00:22:07 [Prover] paper_trading.simulator.SimulatedBroker.portfolio_value#no-holdings-equals-cash round 4: held - no counterexample in 16,000 inputs; covered 4 of 4 input categories
+2026-12-21 00:22:07 [Prover] paper_trading.simulator.SimulatedBroker.portfolio_value#unpriced-worth-zero-extra-prices-ignored round 4: attack started - deeper round 4: up to 16,000 inputs, aimed at untested inputs
+2026-12-21 00:22:25 [Prover] paper_trading.simulator.SimulatedBroker.portfolio_value#unpriced-worth-zero-extra-prices-ignored round 4: held - no counterexample in 16,000 inputs; covered 4 of 4 input categories
+2026-12-21 00:22:26 [Prover] paper_trading.simulator.SimulatedBroker.portfolio_value#price-change-scales-by-shares round 4: attack started - deeper round 4: up to 16,000 inputs, aimed at untested inputs
+2026-12-21 00:22:45 [Prover] paper_trading.simulator.SimulatedBroker.portfolio_value#price-change-scales-by-shares round 4: held - no counterexample in 16,000 inputs; covered 4 of 4 input categories
+2026-12-21 00:22:45 [Prover] paper_trading.simulator.SimulatedBroker.portfolio_value#cash-shift-passes-through round 4: attack started - deeper round 4: up to 16,000 inputs, aimed at untested inputs
+2026-12-21 00:23:04 [Prover] paper_trading.simulator.SimulatedBroker.portfolio_value#cash-shift-passes-through round 4: held - no counterexample in 16,000 inputs; covered 4 of 4 input categories
+2026-12-21 00:23:04 [Prover] paper_trading.simulator.SimulatedBroker.portfolio_value#read-only-and-repeatable round 4: attack started - deeper round 4: up to 16,000 inputs, aimed at untested inputs
+2026-12-21 00:23:22 [Prover] paper_trading.simulator.SimulatedBroker.portfolio_value#read-only-and-repeatable round 4: held - no counterexample in 16,000 inputs; covered 4 of 4 input categories
+2026-12-21 00:23:22 [Prover] paper_trading.simulator.SimulatedBroker.portfolio_value#holdings-order-irrelevant round 4: attack started - deeper round 4: up to 16,000 inputs, aimed at untested inputs
+2026-12-21 00:23:40 [Prover] paper_trading.simulator.SimulatedBroker.portfolio_value#holdings-order-irrelevant round 4: held - no counterexample in 16,000 inputs; covered 4 of 4 input categories
+2026-12-21 00:23:40 [Prover] strategy.signals.get_signal#unknown-name-raises-valueerror round 4: attack started - deeper round 4: up to 16,000 inputs, aimed at untested inputs
+2026-12-21 00:23:47 [Prover] strategy.signals.get_signal#unknown-name-raises-valueerror round 4: held - no counterexample in 16,000 inputs; covered 4 of 4 input categories
+2026-12-21 00:23:47 [Prover] strategy.signals.get_signal#lookups-have-no-side-effects round 4: attack started - deeper round 4: up to 16,000 inputs, aimed at untested inputs
+2026-12-21 00:24:04 [Prover] strategy.signals.get_signal#lookups-have-no-side-effects round 4: held - no counterexample in 16,000 inputs; covered 4 of 4 input categories
+2026-12-21 00:24:04 [Prover] strategy.backtest.print_report#returns-none-fixed-line-layout round 4: attack started - deeper round 4: up to 16,000 inputs, aimed at untested inputs
+2026-12-21 00:24:18 [Prover] strategy.backtest.print_report#returns-none-fixed-line-layout round 4: held - no counterexample in 16,000 inputs; covered 4 of 4 input categories
+2026-12-21 00:24:18 [Prover] strategy.backtest.print_report#header-names-ticker-then-signal round 4: attack started - deeper round 4: up to 16,000 inputs, aimed at untested inputs
+2026-12-21 00:24:30 [Prover] strategy.backtest.print_report#header-names-ticker-then-signal round 4: held - no counterexample in 16,000 inputs; covered 4 of 4 input categories
+2026-12-21 00:24:30 [Prover] strategy.backtest.print_report#percent-fields-round-to-value round 4: attack started - deeper round 4: up to 16,000 inputs, aimed at untested inputs
+2026-12-21 00:24:44 [Prover] strategy.backtest.print_report#percent-fields-round-to-value round 4: held - no counterexample in 16,000 inputs; covered 5 of 5 input categories
+2026-12-21 00:24:44 [Prover] strategy.backtest.print_report#sharpe-shown-to-two-decimals round 4: attack started - deeper round 4: up to 16,000 inputs, aimed at untested inputs
+2026-12-21 00:24:57 [Prover] strategy.backtest.print_report#sharpe-shown-to-two-decimals round 4: held - no counterexample in 16,000 inputs; covered 4 of 4 input categories
+2026-12-21 00:24:57 [Prover] strategy.backtest.print_report#trade-count-printed-exactly round 4: attack started - deeper round 4: up to 16,000 inputs, aimed at untested inputs
+2026-12-21 00:25:09 [Prover] strategy.backtest.print_report#trade-count-printed-exactly round 4: held - no counterexample in 16,000 inputs; covered 4 of 4 input categories
+2026-12-21 00:25:09 [Prover] strategy.risk.apply_position_limits#output-within-cap round 4: attack started - deeper round 4: up to 16,000 inputs, aimed at untested inputs
+2026-12-21 00:25:34 [Prover] strategy.risk.apply_position_limits#output-within-cap round 4: held - no counterexample in 16,000 inputs; covered 5 of 5 input categories
+2026-12-21 00:25:34 [Prover] strategy.risk.apply_position_limits#inside-unchanged-outside-on-bound round 4: attack started - deeper round 4: up to 16,000 inputs, aimed at untested inputs
+2026-12-21 00:26:01 [Prover] strategy.risk.apply_position_limits#inside-unchanged-outside-on-bound round 4: held - no counterexample in 16,000 inputs; covered 5 of 5 input categories
+2026-12-21 00:26:01 [Prover] strategy.risk.apply_position_limits#sign-symmetry round 4: attack started - deeper round 4: up to 16,000 inputs, aimed at untested inputs
+2026-12-21 00:26:34 [Prover] strategy.risk.apply_position_limits#sign-symmetry round 4: held - no counterexample in 16,000 inputs; covered 4 of 4 input categories
+2026-12-21 00:26:35 [Prover] strategy.risk.apply_position_limits#tightening-composes round 4: attack started - deeper round 4: up to 16,000 inputs, aimed at untested inputs
+2026-12-21 00:27:20 [Prover] strategy.risk.apply_position_limits#tightening-composes round 4: held - no counterexample in 16,000 inputs; covered 5 of 5 input categories
+2026-12-21 00:27:20 [Prover] strategy.risk.apply_position_limits#input-not-mutated round 4: attack started - deeper round 4: up to 16,000 inputs, aimed at untested inputs
+2026-12-21 00:27:47 [Prover] strategy.risk.apply_position_limits#input-not-mutated round 4: held - no counterexample in 16,000 inputs; covered 4 of 4 input categories
+2026-12-21 00:27:47 [Prover] strategy.risk.check_kill_switch#breach-latches-after-appending round 4: attack started - deeper round 4: up to 16,000 inputs, aimed at untested inputs
+2026-12-21 00:28:11 [Prover] strategy.risk.check_kill_switch#breach-latches-after-appending round 4: held - no counterexample in 16,000 inputs; covered 5 of 5 input categories
+2026-12-21 00:28:11 [Prover] strategy.risk.check_kill_switch#tighter-limit-fires-at-least-as-often round 4: attack started - deeper round 4: up to 16,000 inputs, aimed at untested inputs
+2026-12-21 00:28:32 [Prover] strategy.risk.check_kill_switch#tighter-limit-fires-at-least-as-often round 4: held - no counterexample in 16,000 inputs; covered 5 of 5 input categories
+2026-12-21 00:28:32 [Prover] strategy.risk.check_kill_switch#non-decreasing-curve-never-fires round 4: attack started - deeper round 4: up to 16,000 inputs, aimed at untested inputs
+2026-12-21 00:28:51 [Prover] strategy.risk.check_kill_switch#non-decreasing-curve-never-fires round 4: held - no counterexample in 16,000 inputs; covered 5 of 5 input categories
+2026-12-21 00:28:51 [Prover] strategy.risk.check_kill_switch#clear-breach-is-detected round 4: attack started - deeper round 4: up to 16,000 inputs, aimed at untested inputs
+2026-12-21 00:29:14 [Prover] strategy.risk.check_kill_switch#clear-breach-is-detected round 4: held - no counterexample in 16,000 inputs; covered 5 of 5 input categories
+2026-12-21 00:29:14 [Prover] strategy.risk.check_kill_switch#power-of-two-scale-invariant round 4: attack started - deeper round 4: up to 16,000 inputs, aimed at untested inputs
+2026-12-21 00:29:38 [Prover] strategy.risk.check_kill_switch#power-of-two-scale-invariant round 4: held - no counterexample in 16,000 inputs; covered 5 of 5 input categories
+2026-12-21 00:29:38 [Prover] strategy.risk.size_position#preserves-index round 4: attack started - deeper round 4: up to 16,000 inputs, aimed at untested inputs
+2026-12-21 00:30:28 [Prover] strategy.risk.size_position#preserves-index round 4: held - no counterexample in 16,000 inputs; covered 4 of 4 input categories
+2026-12-21 00:30:28 [Prover] strategy.risk.size_position#finite-output round 4: attack started - deeper round 4: up to 16,000 inputs, aimed at untested inputs
+2026-12-21 00:31:14 [Prover] strategy.risk.size_position#finite-output round 4: held - no counterexample in 16,000 inputs; covered 4 of 4 input categories
+2026-12-21 00:31:14 [Prover] strategy.risk.size_position#respects-position-cap round 4: attack started - deeper round 4: up to 16,000 inputs, aimed at untested inputs
+2026-12-21 00:31:59 [Prover] strategy.risk.size_position#respects-position-cap round 4: held - no counterexample in 16,000 inputs; covered 5 of 5 input categories
+2026-12-21 00:31:59 [Prover] strategy.risk.size_position#never-flips-signal-direction round 4: attack started - deeper round 4: up to 16,000 inputs, aimed at untested inputs
+2026-12-21 00:32:44 [Prover] strategy.risk.size_position#never-flips-signal-direction round 4: held - no counterexample in 16,000 inputs; covered 4 of 4 input categories
+2026-12-21 00:32:44 [Prover] strategy.risk.size_position#no-lookahead round 4: attack started - deeper round 4: up to 16,000 inputs, aimed at untested inputs
+2026-12-21 00:33:48 [Prover] strategy.risk.size_position#no-lookahead round 4: held - no counterexample in 16,000 inputs; covered 5 of 5 input categories
+2026-12-21 00:33:48 [Prover] strategy.risk.size_position#price-scale-invariant round 4: attack started - deeper round 4: up to 16,000 inputs, aimed at untested inputs
+2026-12-21 00:34:50 [Prover] strategy.risk.size_position#price-scale-invariant round 4: held - no counterexample in 16,000 inputs; covered 4 of 4 input categories
+2026-12-21 00:34:50 [Prover] strategy.risk.volatility_target_weight#capped-at-one-no-nan-same-index round 4: attack started - deeper round 4: up to 16,000 inputs, aimed at untested inputs
+2026-12-21 00:35:17 [Prover] strategy.risk.volatility_target_weight#capped-at-one-no-nan-same-index round 4: held - no counterexample in 16,000 inputs; covered 5 of 5 input categories
+2026-12-21 00:35:17 [Prover] strategy.risk.volatility_target_weight#no-lookahead round 4: attack started - deeper round 4: up to 16,000 inputs, aimed at untested inputs
+2026-12-21 00:35:50 [Prover] strategy.risk.volatility_target_weight#no-lookahead round 4: held - no counterexample in 16,000 inputs; covered 4 of 4 input categories
+2026-12-21 00:35:50 [Prover] strategy.risk.volatility_target_weight#zero-when-vol-undefined-or-flat round 4: attack started - deeper round 4: up to 16,000 inputs, aimed at untested inputs
+2026-12-21 00:36:00 [Prover] strategy.risk.volatility_target_weight#zero-when-vol-undefined-or-flat round 4: broken (counterexample found) - after 4,601 inputs, fails on {'returns': [0.01, 5.960464477539063e-08, 0.0, 0.0, 0.0], 'target_annual_vol': 1.0, 'lookback': 3, 'trading_days': 1} with AssertionError: ([0.01, 5.960464477539063e-08, 0.0, 0.0, 0.0], 1.0, 3, 1, 4, [0.0, 0.0, 0.0], [0.0, 0.0, 1.0, 1.0, 1.0])
+2026-12-21 00:36:30 [Triage] strategy.risk.volatility_target_weight#zero-when-vol-undefined-or-flat round 4: broken (counterexample found) - REAL_BUG: The function deliberately treats zero realized volatility as 'no position'. `realized_vol.replace(0, np.nan)` followed by `scale.fillna(0.0)` exists only to turn a zero-vol window into weight 0. Without it, `target / 0 = inf` would clip to 1.0. So the code promises that a lookback window of identical returns, whose standard deviation is mathematically 0, gets weight 0. Here `returns=[0.01, 5.960464477539063e-8, 0, 0, 0]` with `lookback=3`, so the windows ending at index 3 and index 4 are both `[0.0, 0.0, 0.0]`, but the function returns `[0.0, 0.0, 1.0, 1.0, 1.0]`. That gives weight 1.0 (full size) at those flat windows instead of 0. The cause is `returns.rolling(lookback).std()`. pandas computes the rolling variance incrementally, so after the earlier non-zero values (0.01 and 6e-8) leave the window, a tiny positive rounding remainder is left instead of exactly 0. `replace(0, np.nan)` then misses it, `target_annual_vol / tiny` is huge, and `.clip(upper=1.0)` gives 1.0. The zero-vol guard therefore depends on the data that came before. The same `[0, 0, 0]` window at the start of a series would get weight 0, but after varied values it gets full weight. That contradicts the code's evident intent. The input is valid: finite floats, positive target, lookback >= 1.
+2026-12-21 00:36:30 [Prover] strategy.risk.volatility_target_weight#monotone-in-target-vol round 4: attack started - deeper round 4: up to 16,000 inputs, aimed at untested inputs
+2026-12-21 00:37:00 [Prover] strategy.risk.volatility_target_weight#monotone-in-target-vol round 4: held - no counterexample in 16,000 inputs; covered 4 of 4 input categories
+2026-12-21 00:37:00 [Prover] strategy.risk.volatility_target_weight#higher-vol-smaller-weight round 4: attack started - deeper round 4: up to 16,000 inputs, aimed at untested inputs
+2026-12-21 00:37:33 [Prover] strategy.risk.volatility_target_weight#higher-vol-smaller-weight round 4: held - no counterexample in 16,000 inputs; covered 5 of 5 input categories
+2026-12-21 00:37:33 [Prover] strategy.risk.volatility_target_weight#sign-flip-invariant round 4: attack started - deeper round 4: up to 16,000 inputs, aimed at untested inputs
+2026-12-21 00:38:09 [Prover] strategy.risk.volatility_target_weight#sign-flip-invariant round 4: held - no counterexample in 16,000 inputs; covered 5 of 5 input categories
+2026-12-21 00:38:09 [Prover] strategy.signals.dual_moving_average_signal#shape-and-values round 4: attack started - deeper round 4: up to 16,000 inputs, aimed at untested inputs
+2026-12-21 00:38:39 [Prover] strategy.signals.dual_moving_average_signal#shape-and-values round 4: held - no counterexample in 16,000 inputs; covered 5 of 5 input categories
+2026-12-21 00:38:40 [Prover] strategy.signals.dual_moving_average_signal#flat-during-warmup round 4: attack started - deeper round 4: up to 16,000 inputs, aimed at untested inputs
+2026-12-21 00:39:10 [Prover] strategy.signals.dual_moving_average_signal#flat-during-warmup round 4: held - no counterexample in 16,000 inputs; covered 4 of 4 input categories
+2026-12-21 00:39:10 [Prover] strategy.signals.dual_moving_average_signal#no-lookahead round 4: attack started - deeper round 4: up to 16,000 inputs, aimed at untested inputs
+2026-12-21 00:39:54 [Prover] strategy.signals.dual_moving_average_signal#no-lookahead round 4: held - no counterexample in 16,000 inputs; covered 5 of 5 input categories
+2026-12-21 00:39:54 [Prover] strategy.signals.dual_moving_average_signal#swap-windows-negates round 4: attack started - deeper round 4: up to 16,000 inputs, aimed at untested inputs
+2026-12-21 00:40:33 [Prover] strategy.signals.dual_moving_average_signal#swap-windows-negates round 4: held - no counterexample in 16,000 inputs; covered 4 of 4 input categories
+2026-12-21 00:40:33 [Prover] strategy.signals.dual_moving_average_signal#mirror-prices-negates round 4: attack started - deeper round 4: up to 16,000 inputs, aimed at untested inputs
+2026-12-21 00:41:14 [Prover] strategy.signals.dual_moving_average_signal#mirror-prices-negates round 4: held - no counterexample in 16,000 inputs; covered 4 of 4 input categories
+2026-12-21 00:41:14 [Prover] strategy.signals.dual_moving_average_signal#trend-direction round 4: attack started - deeper round 4: up to 16,000 inputs, aimed at untested inputs
+2026-12-21 00:41:42 [Prover] strategy.signals.dual_moving_average_signal#trend-direction round 4: held - no counterexample in 16,000 inputs; covered 5 of 5 input categories
+2026-12-21 00:41:42 [Prover] strategy.signals.mean_reversion_signal#positions-are-valid-and-aligned round 4: attack started - deeper round 4: up to 16,000 inputs, aimed at untested inputs
+2026-12-21 00:43:01 [Prover] strategy.signals.mean_reversion_signal#positions-are-valid-and-aligned round 4: held - no counterexample in 16,000 inputs; covered 5 of 5 input categories
+2026-12-21 00:43:02 [Prover] strategy.signals.mean_reversion_signal#flat-during-warmup round 4: attack started - deeper round 4: up to 16,000 inputs, aimed at untested inputs
+2026-12-21 00:44:21 [Prover] strategy.signals.mean_reversion_signal#flat-during-warmup round 4: held - no counterexample in 16,000 inputs; covered 4 of 4 input categories
+2026-12-21 00:44:21 [Prover] strategy.signals.mean_reversion_signal#no-lookahead round 4: attack started - deeper round 4: up to 16,000 inputs, aimed at untested inputs
+2026-12-21 00:45:59 [Prover] strategy.signals.mean_reversion_signal#no-lookahead round 4: held - no counterexample in 16,000 inputs; covered 4 of 4 input categories
+2026-12-21 00:45:59 [Prover] strategy.signals.mean_reversion_signal#mirror-prices-mirror-positions round 4: attack started - deeper round 4: up to 16,000 inputs, aimed at untested inputs
+2026-12-21 00:47:35 [Prover] strategy.signals.mean_reversion_signal#mirror-prices-mirror-positions round 4: held - no counterexample in 16,000 inputs; covered 4 of 4 input categories
+2026-12-21 00:47:35 [Prover] strategy.signals.mean_reversion_signal#fades-side-of-trailing-mean round 4: attack started - deeper round 4: up to 16,000 inputs, aimed at untested inputs
+2026-12-21 00:48:56 [Prover] strategy.signals.mean_reversion_signal#fades-side-of-trailing-mean round 4: held - no counterexample in 16,000 inputs; covered 4 of 4 input categories
+2026-12-21 00:48:56 [Prover] strategy.signals.mean_reversion_signal#higher-threshold-only-removes-positions round 4: attack started - deeper round 4: up to 16,000 inputs, aimed at untested inputs
+2026-12-21 00:50:26 [Prover] strategy.signals.mean_reversion_signal#higher-threshold-only-removes-positions round 4: held - no counterexample in 16,000 inputs; covered 4 of 4 input categories
+2026-12-21 00:50:26 [Prover] strategy.signals.momentum_signal#values-in-range-same-index round 4: attack started - deeper round 4: up to 16,000 inputs, aimed at untested inputs
+2026-12-21 00:50:57 [Prover] strategy.signals.momentum_signal#values-in-range-same-index round 4: held - no counterexample in 16,000 inputs; covered 5 of 5 input categories
+2026-12-21 00:50:57 [Prover] strategy.signals.momentum_signal#flat-during-warmup round 4: attack started - deeper round 4: up to 16,000 inputs, aimed at untested inputs
+2026-12-21 00:51:24 [Prover] strategy.signals.momentum_signal#flat-during-warmup round 4: held - no counterexample in 16,000 inputs; covered 4 of 4 input categories
+2026-12-21 00:51:24 [Prover] strategy.signals.momentum_signal#no-lookahead round 4: attack started - deeper round 4: up to 16,000 inputs, aimed at untested inputs
+2026-12-21 00:52:04 [Prover] strategy.signals.momentum_signal#no-lookahead round 4: held - no counterexample in 16,000 inputs; covered 4 of 4 input categories
+2026-12-21 00:52:04 [Prover] strategy.signals.momentum_signal#sign-of-trailing-return round 4: attack started - deeper round 4: up to 16,000 inputs, aimed at untested inputs
+2026-12-21 00:52:31 [Prover] strategy.signals.momentum_signal#sign-of-trailing-return round 4: held - no counterexample in 16,000 inputs; covered 4 of 4 input categories
+2026-12-21 00:52:31 [Prover] strategy.signals.momentum_signal#monotone-in-threshold round 4: attack started - deeper round 4: up to 16,000 inputs, aimed at untested inputs
+2026-12-21 00:53:09 [Prover] strategy.signals.momentum_signal#monotone-in-threshold round 4: held - no counterexample in 16,000 inputs; covered 4 of 4 input categories
+2026-12-21 00:53:09 [Prover] strategy.signals.momentum_signal#scale-invariant round 4: attack started - deeper round 4: up to 16,000 inputs, aimed at untested inputs
+2026-12-21 00:53:49 [Prover] strategy.signals.momentum_signal#scale-invariant round 4: held - no counterexample in 16,000 inputs; covered 4 of 4 input categories
+2026-12-21 00:53:49 [Prover] strategy.signals.register#returns-same-object round 4: attack started - deeper round 4: up to 16,000 inputs, aimed at untested inputs
+2026-12-21 00:53:56 [Prover] strategy.signals.register#returns-same-object round 4: held - no counterexample in 16,000 inputs; covered 4 of 4 input categories
+2026-12-21 00:53:56 [Prover] strategy.signals.register#stored-under-exact-name round 4: attack started - deeper round 4: up to 16,000 inputs, aimed at untested inputs
+2026-12-21 00:54:04 [Prover] strategy.signals.register#stored-under-exact-name round 4: held - no counterexample in 16,000 inputs; covered 5 of 5 input categories
+2026-12-21 00:54:04 [Prover] strategy.signals.register#other-entries-untouched round 4: attack started - deeper round 4: up to 16,000 inputs, aimed at untested inputs
+2026-12-21 00:54:14 [Prover] strategy.signals.register#other-entries-untouched round 4: held - no counterexample in 16,000 inputs; covered 4 of 4 input categories
+2026-12-21 00:54:14 [Prover] strategy.signals.register#last-registration-wins round 4: attack started - deeper round 4: up to 16,000 inputs, aimed at untested inputs
+2026-12-21 00:54:24 [Prover] strategy.signals.register#last-registration-wins round 4: held - no counterexample in 16,000 inputs; covered 4 of 4 input categories
+2026-12-21 00:54:24 [Prover] strategy.signals.register#deferred-binding-keeps-own-name round 4: attack started - deeper round 4: up to 16,000 inputs, aimed at untested inputs
+2026-12-21 00:54:33 [Prover] strategy.signals.register#deferred-binding-keeps-own-name round 4: held - no counterexample in 16,000 inputs; covered 4 of 4 input categories
+2026-12-21 00:54:33 [Prover] paper_trading.simulator.run_paper_trading#index-is-sorted-common-dates round 4: attack started - deeper round 4: up to 16,000 inputs, aimed at untested inputs
+2026-12-21 00:56:33 [Prover] paper_trading.simulator.run_paper_trading#index-is-sorted-common-dates round 4: held - no counterexample in 19,743 inputs; covered 5 of 5 input categories
+2026-12-21 00:56:33 [Prover] rag.ingest.chunk_text#chunks-are-clean-substrings round 4: attack started - deeper round 4: up to 16,000 inputs, aimed at untested inputs
+2026-12-21 00:57:05 [Prover] rag.ingest.chunk_text#chunks-are-clean-substrings round 4: held - no counterexample in 58,471 inputs; covered 4 of 4 input categories
+2026-12-21 00:57:05 [Prover] rag.ingest.chunk_text#first-and-last-content-kept round 4: attack started - deeper round 4: up to 16,000 inputs, aimed at untested inputs
+2026-12-21 00:57:38 [Prover] rag.ingest.chunk_text#first-and-last-content-kept round 4: held - no counterexample in 59,269 inputs; covered 5 of 5 input categories
+2026-12-21 00:57:38 [Prover] rag.ingest.chunk_text#chunks-respect-size-cap round 4: attack started - deeper round 4: up to 16,000 inputs, aimed at untested inputs
+2026-12-21 00:58:09 [Prover] rag.ingest.chunk_text#chunks-respect-size-cap round 4: held - no counterexample in 58,806 inputs; covered 5 of 5 input categories
+2026-12-21 00:58:09 [Prover] strategy.signals.get_signal#known-name-returns-stable-callable round 5: attack started - deeper round 5: up to 16,000 inputs, aimed at untested inputs
+2026-12-21 00:58:11 [Prover] strategy.signals.get_signal#known-name-returns-stable-callable round 5: held - no counterexample in 201 inputs; covered 4 of 4 input categories
+2026-12-21 00:58:11 [Prover] strategy.signals.get_signal#exact-match-no-normalisation round 5: attack started - deeper round 5: up to 16,000 inputs, aimed at untested inputs
+2026-12-21 00:58:12 [Prover] strategy.signals.get_signal#exact-match-no-normalisation round 5: held - no counterexample in 357 inputs; covered 4 of 4 input categories
+2026-12-21 00:58:12 [Prover] paper_trading.simulator.run_paper_trading#no-lookahead round 5: attack started - deeper round 5: up to 16,000 inputs, aimed at untested inputs
+2026-12-21 01:01:14 [Prover] paper_trading.simulator.run_paper_trading#no-lookahead round 5: held - no counterexample in 16,000 inputs; covered 5 of 5 input categories
+2026-12-21 01:01:14 [Prover] paper_trading.simulator.run_paper_trading#kill-switch-latches-flat round 5: attack started - deeper round 5: up to 16,000 inputs, aimed at untested inputs
+2026-12-21 01:03:24 [Prover] paper_trading.simulator.run_paper_trading#kill-switch-latches-flat round 5: held - no counterexample in 16,000 inputs; covered 5 of 5 input categories
+2026-12-21 01:03:24 [Prover] paper_trading.simulator.run_paper_trading#kill-switch-not-before-sixth-date round 5: attack started - deeper round 5: up to 16,000 inputs, aimed at untested inputs
+2026-12-21 01:04:53 [Prover] paper_trading.simulator.run_paper_trading#kill-switch-not-before-sixth-date round 5: held - no counterexample in 16,000 inputs; covered 4 of 4 input categories
+2026-12-21 01:04:53 [Prover] paper_trading.simulator.run_paper_trading#constant-prices-no-gain round 5: attack started - deeper round 5: up to 16,000 inputs, aimed at untested inputs
+2026-12-21 01:06:29 [Prover] paper_trading.simulator.run_paper_trading#constant-prices-no-gain round 5: held - no counterexample in 16,000 inputs; covered 5 of 5 input categories
+2026-12-21 01:06:29 [Prover] strategy.risk.apply_stop_loss#only-keeps-or-zeroes round 5: attack started - deeper round 5: up to 16,000 inputs, aimed at untested inputs
+2026-12-21 01:06:56 [Prover] strategy.risk.apply_stop_loss#only-keeps-or-zeroes round 5: held - no counterexample in 16,000 inputs; covered 4 of 4 input categories
+2026-12-21 01:06:56 [Prover] strategy.risk.apply_stop_loss#zeroed-only-after-real-drawdown round 5: attack started - deeper round 5: up to 16,000 inputs, aimed at untested inputs
+2026-12-21 01:07:25 [Prover] strategy.risk.apply_stop_loss#zeroed-only-after-real-drawdown round 5: held - no counterexample in 16,000 inputs; covered 5 of 5 input categories
+2026-12-21 01:07:25 [Pipeline] Run crashed: EPERM: operation not permitted, rename 'D:\Night-Rover\runs\quant-assistant\state.json.2792.799.3a3ee0e8.tmp' -> 'D:\Night-Rover\runs\quant-assistant\state.json'. All finished work is saved; run the same command again to resume.
