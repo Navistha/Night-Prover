@@ -15,8 +15,8 @@
 // ever sent to SonarCloud: it is never printed, and child processes do not get it.
 
 import { execFile, execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { delimiter, join, resolve } from "node:path";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { delimiter, dirname, join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { Verdict } from "../../agents/triage/run.ts";
 import { clean, git, inside, isAllowed, readTarget, syncClone, type Target } from "../sonar/scout.ts";
@@ -150,8 +150,20 @@ export function readProperty(path: string): Property {
 
 // --- Worktree --------------------------------------------------------------
 
-function addWorktree(clone: string, worktree: string, branch: string): void {
-  // No --force or -D here: git itself refuses to drop an earlier run's test or commits.
+/**
+ * Moves the uncommitted test of an earlier attempt to `backup`, so that the attempt can be repeated.
+ * Does nothing if the worktree has any other change: addWorktree then refuses to replace it.
+ */
+export function setAsideTest(worktree: string, testFile: string, backup: string): void {
+  if (!existsSync(worktree)) return;
+  const untracked = git(["ls-files", "--others", "--exclude-standard", "-z"], worktree);
+  if (untracked !== `${testFile}\0` || changedSince("HEAD", worktree).length !== 1) return;
+  mkdirSync(dirname(backup), { recursive: true });
+  renameSync(inside(worktree, join(worktree, testFile)), backup);
+}
+
+export function addWorktree(clone: string, worktree: string, branch: string): void {
+  // No --force or -D here: git itself refuses to drop an earlier run's files or commits.
   try {
     if (existsSync(worktree)) git(["worktree", "remove", worktree], clone);
     if (git(["branch", "--list", branch], clone).trim()) git(["branch", "-d", branch], clone);
@@ -238,9 +250,12 @@ export function callsTarget(python: string, check: string, fn: string): boolean 
   return answer === "yes";
 }
 
-/** Where Python finds the target's code in a checkout: the yaml's python_path first, then the repo root. */
-export function importPaths(checkout: string, pythonPath: string): string[] {
-  return [...new Set([join(checkout, pythonPath), checkout])];
+/**
+ * Where Python finds the target's code in a checkout: the yaml's python_path first, then the repo root, then the
+ * stand-ins for heavy packages that workers/sandbox wrote, if any. Those come last, so the repo's own copy of a package wins.
+ */
+export function importPaths(checkout: string, pythonPath: string, stubs = join(WORK_DIR, "stubs")): string[] {
+  return [...new Set([join(checkout, pythonPath), checkout, ...(existsSync(stubs) ? [stubs] : [])])];
 }
 
 /** The environment for running generated code. */
@@ -370,6 +385,7 @@ export async function writeTest(
   }
 
   const clone = resolve(syncClone(target.repo));
+  setAsideTest(worktree, `tests/${testName}`, inside(WORK_DIR, join(WORK_DIR, "ship", `${slug}.previous-test.py`)));
   addWorktree(clone, worktree, branch);
   record.worktree = worktree;
   const base = git(["rev-parse", "HEAD"], worktree).trim();

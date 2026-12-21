@@ -81,7 +81,7 @@ test("no final outcome: the property is unchanged, the reason is logged, and onl
   const cases: [object | undefined, number | Error, RegExp, number][] = [
     [{ status: "INCONCLUSIVE", reason: "no gate result", pr: PR }, 1, /INCONCLUSIVE, no gate result.*pull\/7/, 1],
     [{ status: "failed", reason: "Tirion: exit 1" }, 1, /failed, Tirion: exit 1.*tried again on the next run/, 2],
-    [{ status: "tested", pytest: { result: "error", summary: "" } }, 1, /pytest error/, 1],
+    [{ status: "tested", pytest: { result: "error", summary: "" } }, 1, /pytest error.*tried again on the next run/, 2],
     [undefined, 1, /without a result \(exit code 1\)/, 2], // nothing was saved, so the next run tries again
     [undefined, new WorkerTimeoutError("t"), /timed out after 75 minutes/, 2],
   ];
@@ -96,10 +96,11 @@ test("no final outcome: the property is unchanged, the reason is logged, and onl
   }
 });
 
-test("a saved failure without a PR is deleted and retried once in the same call", async () => {
+const PYTEST_ERROR = { status: "tested", pytest: { result: "error", summary: "1 error" } };
+for (const [name, record] of Object.entries({ failure: { status: "failed", reason: "Tirion: exit 1" }, "pytest error": PYTEST_ERROR })) test(`a saved ${name} without a PR is deleted and retried once in the same call`, async () => {
   const dir = workDir();
   const path = insideRepo(`${dir}/ship/pkg-m-f-stays-flat.json`);
-  const failed = fake(dir, { status: "failed", reason: "Tirion: exit 1" }, 1);
+  const failed = fake(dir, record, 1);
   await shipper(checked, target, () => {}, failed.run, dir);
   assert.equal(failed.calls.length, 1); // a new failure is not retried in its own call
 
@@ -119,15 +120,23 @@ test("a saved failure without a PR is deleted and retried once in the same call"
   assert.equal(f.calls.length, 1);
 });
 
-test("a saved failure with a PR or an issue is not retried", async () => {
-  for (const published of [{ pr: PR }, { issue: ISSUE }]) {
+test("a saved failure or pytest error with a PR or an issue is not retried", async () => {
+  const failed = { status: "failed", reason: "boom" };
+  for (const record of [failed, PYTEST_ERROR].flatMap((r) => [{ ...r, pr: PR }, { ...r, issue: ISSUE }])) {
     const dir = workDir();
-    const f = fake(dir, { status: "failed", reason: "boom", ...published }, 1);
+    const f = fake(dir, record, 1);
     const logged: string[] = [];
     for (let i = 0; i < 2; i++) assert.equal(await shipper(checked, target, (m) => logged.push(m), f.run, dir), checked);
     assert.equal(f.calls.length, 1);
     assert.match(logged[1], /not retried automatically/);
   }
+});
+
+test("a saved test that ran and failed is not retried", async () => {
+  const dir = workDir();
+  const f = fake(dir, { status: "tested", pytest: { result: "failed", summary: "1 failed" } });
+  for (let i = 0; i < 2; i++) assert.equal((await shipper(checked, target, noLog, f.run, dir)).state, "REJECTED");
+  assert.equal(f.calls.length, 1);
 });
 
 test("a plan limit in the ship record is thrown on, and the next call starts over", async () => {

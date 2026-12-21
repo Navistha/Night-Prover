@@ -1,13 +1,13 @@
 // npx --prefix orchestrator tsx --test integrations/github/ship.test.ts
 // The pytest case needs a Python with pytest and hypothesis: NP_PYTHON, or else python. Without one it is skipped.
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { importName, parseTargetYaml } from "../sonar/scout.ts";
-import { importPaths, issueBody, measureCoverage, readProperty, runPytest, testFromReply } from "./ship.ts";
+import { git, importName, parseTargetYaml } from "../sonar/scout.ts";
+import { addWorktree, importPaths, issueBody, measureCoverage, readProperty, runPytest, setAsideTest, testFromReply } from "./ship.ts";
 
 const yaml = (extra = "") => `repo: https://github.com/o/r\nsonar_organization: o\nsonar_project_key: k\n${extra}`;
 const CHECK = "from np_demo.maths import double\n\ndef check(x):\n    assert double(x) == x + x\n";
@@ -69,6 +69,47 @@ test("test from a reply: the last python block, else the last plain one, with \\
   }
 });
 
+test("import paths: the worktree first, then the stubs, and only if that folder exists", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "np-paths-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const worktree = join(root, "wt");
+  const stubs = join(root, "stubs");
+  assert.deepEqual(importPaths(worktree, "src", stubs), [join(worktree, "src"), worktree]);
+  mkdirSync(stubs);
+  assert.deepEqual(importPaths(worktree, "src", stubs), [join(worktree, "src"), worktree, stubs]);
+  assert.deepEqual(importPaths(worktree, ".", stubs), [worktree, stubs]);
+});
+
+test("a repeated attempt sets the old test aside, but no other work", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "np-again-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const [clone, worktree, backup] = [join(root, "clone"), join(root, "wt"), join(root, "ship", "old.py")];
+  const testPath = join(worktree, "tests", "test_x.py");
+  mkdirSync(clone);
+  git(["init", "--quiet"], clone);
+  git(["-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "--quiet", "--allow-empty", "-m", "base"], clone);
+  const attempt = () => {
+    setAsideTest(worktree, "tests/test_x.py", backup);
+    addWorktree(clone, worktree, "np/x");
+  };
+  const writeTest = () => {
+    mkdirSync(join(worktree, "tests"), { recursive: true });
+    writeFileSync(testPath, "old\n");
+  };
+
+  attempt(); // nothing there yet
+  writeTest();
+  attempt();
+  assert.ok(!existsSync(testPath));
+  assert.equal(readFileSync(backup, "utf8"), "old\n");
+
+  writeTest();
+  writeFileSync(join(worktree, "notes.txt"), "mine\n");
+  assert.throws(attempt, /An earlier run left work/);
+  assert.ok(existsSync(testPath));
+  assert.ok(existsSync(join(worktree, "notes.txt")));
+});
+
 const python = process.env.NP_PYTHON || "python";
 function hasPytest(): boolean {
   try {
@@ -87,7 +128,6 @@ test("pytest and the coverage run import code from src/", { skip: !hasPytest() &
   writeFileSync(join(root, "src/np_demo/maths.py"), "def double(x):\n    return x * 2\n");
   writeFileSync(join(root, "tests/test_demo.py"), `${CHECK}\ndef test_it():\n    check(3)\n`);
 
-  assert.deepEqual(importPaths(root, "src"), [join(root, "src"), root]);
   const passed = await runPytest(python, root, "tests/test_demo.py", "src");
   assert.equal(passed.result, "passed", passed.output);
   assert.equal((await runPytest(python, root, "tests/test_demo.py", ".")).result, "error"); // so the setting is what makes it work
