@@ -42,7 +42,8 @@ function settle(p: Property, r: ShipRecord): Property | undefined {
 // VACUITY_CHECKED -> SHIPPED | REJECTED, and BROKEN with a REAL_BUG verdict -> BROKEN with its issue filed.
 // ship.ts exits 0 when it reached an outcome and 1 when it did not; its record says which, so the record decides.
 // Without a final outcome the same property is returned and the reason is logged.
-// A saved failure that published nothing (no PR, no issue) is run again; any other saved record is used as it is.
+// A saved failure, or a test that pytest could not run, is run again if it published nothing (no PR, no issue).
+// Any other saved record is used as it is.
 export async function shipper(
   p: Property,
   target: Pick<Target, "yaml">,
@@ -63,7 +64,8 @@ export async function shipper(
     if (record.property !== p.id) throw new Error(`${recordPath} belongs to ${record.property}, not ${p.id}`);
     return record;
   };
-  const unpublished = (r: ShipRecord) => r.status === "failed" && !r.pr && !r.issue;
+  const unpublished = (r: ShipRecord) =>
+    (r.status === "failed" || (r.status === "tested" && r.pytest?.result === "error")) && !r.pr && !r.issue;
   const planLimited = (r: ShipRecord) => r.status === "failed" && PLAN_LIMIT.test(r.reason ?? "");
 
   let ended = "";
