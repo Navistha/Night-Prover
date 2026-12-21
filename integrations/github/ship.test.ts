@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { importName, parseTargetYaml } from "../sonar/scout.ts";
-import { importPaths, issueBody, measureCoverage, runPytest } from "./ship.ts";
+import { importPaths, issueBody, measureCoverage, runPytest, testFromReply } from "./ship.ts";
 
 const yaml = (extra = "") => `repo: https://github.com/o/r\nsonar_organization: o\nsonar_project_key: k\n${extra}`;
 const CHECK = "from np_demo.maths import double\n\ndef check(x):\n    assert double(x) == x + x\n";
@@ -38,6 +38,18 @@ test("repro snippet: adds python_path only when there is one", () => {
   const body = (pythonPath: string) => issueBody(property, { explanation: "e" }, [["x", "1"]], pythonPath);
   assert.ok(body("src").includes('repository.\nimport sys\nsys.path.insert(0, "src")\nfrom np_demo.maths import double\n'));
   assert.ok(body(".").includes("repository.\nfrom np_demo.maths import double\n"));
+});
+
+test("test from a reply: the last python block, else the last plain one, with \\n and one trailing newline", () => {
+  const block = (language: string, code: string) => `\`\`\`${language}\n${code}\n\`\`\`\n`;
+  assert.equal(testFromReply(`Here it is:\n${block("python", "a = 1\n\nb = 2")}Done.`), "a = 1\n\nb = 2\n");
+  assert.equal(testFromReply(block("python", "old") + block("py", "new") + block("", "output") + block("json", "{}")), "new\n");
+  assert.equal(testFromReply(block("", "first") + block("", "second") + block("bash", "ls")), "second\n");
+  assert.equal(testFromReply("```python\r\na = 1\r\nb = 2\r\n\r\n\r\n```\r\n"), "a = 1\nb = 2\n");
+  assert.equal(testFromReply(block("python", "s = '```'")), "s = '```'\n");
+  for (const none of ["", "no code", block("json", "{}"), block("python", ""), "```python\ncut off"]) {
+    assert.equal(testFromReply(none), undefined, none);
+  }
 });
 
 const python = process.env.NP_PYTHON || "python";

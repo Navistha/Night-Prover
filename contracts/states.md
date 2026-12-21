@@ -19,7 +19,7 @@ BROKEN -> triage -> REAL_BUG (stays BROKEN, GitHub issue)
 | BROKEN | triage | counterexample input and error; after triage, the verdict. REAL_BUG: explanation and GitHub issue URL in history, and the property stays BROKEN (end state) | PROPOSED (rewrite), REJECTED (rewrite limit) |
 | VACUITY_CHECKED | ship stage (pytest test, Tirion PR, SonarQube gate) | mutants killed / total | SHIPPED, REJECTED |
 | SHIPPED | none (end state) | PR URL and quality gate result | none |
-| REJECTED | none (end state) | reason at the start of the history note, see below | none |
+| REJECTED | none (end state), except with `--retry-vacuity`, see below | reason at the start of the history note, see below | HELD (`--retry-vacuity`) |
 
 Deeper rounds: once no property is PROPOSED, ATTACKING or waiting for triage, HELD and INCONCLUSIVE properties go back to ATTACKING with `round + 1` and the note "deeper round N: up to X inputs, aimed at untested inputs", fewest `examples_run` first. None starts later than `--reserve-min` minutes before the run's deadline. A property whose last round could not try a single input is not deepened. `bins_hit` adds up over deeper rounds.
 
@@ -29,10 +29,10 @@ Vacuity rejections start their note with a reason code, `<code>: <detail>` (also
 
 - `vacuous`: the property killed no mutant.
 - `flaky`: it failed at least one of 5 reruns on the unmutated code.
-- `vacuity_unsupported`: the function is decorated, and mutmut cannot mutate decorated functions. Not retried.
+- `vacuity_unsupported`: the function is decorated, and the worker could not check those yet. Only in older runs.
 - `vacuity_error`: the check failed twice for another reason (crash, timeout).
 
-Nothing unchecked ships, so the last two are rejected too. Other rejections: `rewrite limit` (more than 2 rewrites), `sonar gate failed`, or the shipper's reason for not opening a PR.
+Nothing unchecked ships, so the last two are rejected too. A run with `--retry-vacuity` starts by moving those two back to HELD, with the note "vacuity check retried: the worker was updated", and deletes their saved vacuity result. `vacuous` and `flaky` stay rejected. Other rejections: `rewrite limit` (more than 2 rewrites), `sonar gate failed`, or the shipper's reason for not opening a PR.
 
 Rewrites: triage's WRONG_PROPERTY verdict sends the corrected property back to PROPOSED with `rewrites + 1`. A property that is BROKEN again after 2 rewrites goes to REJECTED instead of a third rewrite.
 

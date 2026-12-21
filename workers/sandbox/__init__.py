@@ -19,7 +19,7 @@ REPO = os.path.realpath(Path(__file__).resolve().parents[2])
 TARGETS = os.path.join(REPO, "targets")
 
 # Heavy or networked packages replaced by fakes unless the target yaml lists its own under `stubs:`.
-DEFAULT_STUBS = ["chromadb", "sentence_transformers", "pypdf", "anthropic", "yfinance", "tqdm", "dotenv"]
+DEFAULT_STUBS = ["chromadb", "sentence_transformers", "pypdf", "anthropic", "yfinance", "tqdm", "dotenv", "matplotlib"]
 
 STUB_CODE = '''\
 # Fake package written by workers.sandbox: every attribute and submodule is a do-nothing stand-in.

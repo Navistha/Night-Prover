@@ -59,9 +59,10 @@ async function deepenAll(props: Property[], stopAt: number, minutes: number, out
 }
 
 test("options: defaults, values, and bad input", () => {
-  assert.deepEqual(parseOptions(["targets/x.yaml"]), { target: "targets/x.yaml", hours: 7, reserveMin: 45 });
-  assert.deepEqual(parseOptions(["--hours", "1.5", "targets/x.yaml", "--reserve-min", "0"]), { target: "targets/x.yaml", hours: 1.5, reserveMin: 0 });
-  for (const bad of [[], ["a", "b"], ["a", "--hours", "soon"], ["a", "--hours", ""], ["a", "--hours=-1"], ["a", "--reserve-min"], ["a", "--hour", "1"]]) {
+  assert.deepEqual(parseOptions(["targets/x.yaml"]), { target: "targets/x.yaml", hours: 7, reserveMin: 45, retryVacuity: false });
+  assert.deepEqual(parseOptions(["--hours", "1.5", "targets/x.yaml", "--reserve-min", "0"]), { target: "targets/x.yaml", hours: 1.5, reserveMin: 0, retryVacuity: false });
+  assert.deepEqual(parseOptions(["--retry-vacuity", "targets/x.yaml"]), { target: "targets/x.yaml", hours: 7, reserveMin: 45, retryVacuity: true });
+  for (const bad of [[], ["a", "b"], ["a", "--hours", "soon"], ["a", "--hours", ""], ["a", "--hours=-1"], ["a", "--reserve-min"], ["a", "--hour", "1"], ["a", "--retry-vacuity=yes"]]) {
     assert.throws(() => parseOptions(bad), Error, bad.join(" "));
   }
 });
