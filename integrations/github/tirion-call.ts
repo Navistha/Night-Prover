@@ -13,6 +13,7 @@ export interface TirionRequest {
 export interface TirionResult {
   exitCode: number;
   failure?: string; // set when the run did not complete
+  text?: string; // Tirion's final reply
   sessionId?: string;
   costUsd?: number;
 }
@@ -26,6 +27,7 @@ interface Cost {
 interface ResultJson {
   session_id?: string | null;
   exit_classification?: string;
+  final_text?: string | null;
   outcome?: { status?: string; reason?: string | null };
   error?: unknown;
   cost?: Cost | null;
@@ -77,6 +79,7 @@ export async function runTirion(request: TirionRequest): Promise<TirionResult> {
     [
       "--cd", request.worktree,
       "-p", prompt,
+      "--mode", "ask", // read-only: nobody can answer an edit permission prompt here, so the caller writes the file
       "--prompt-permission-mode", "fail-on-ask",
       "--format", "result-json",
       "--timeout", String(request.timeoutSeconds),
@@ -98,5 +101,5 @@ export async function runTirion(request: TirionRequest): Promise<TirionResult> {
     const detail = typeof result.error === "string" ? result.error : result.error ? JSON.stringify(result.error) : lastError;
     failure = [`exit ${exitCode}`, result.exit_classification, result.outcome?.reason, detail].filter(Boolean).join(", ");
   }
-  return { exitCode, failure, sessionId, costUsd };
+  return { exitCode, failure, text: result.final_text ?? undefined, sessionId, costUsd };
 }

@@ -1,6 +1,7 @@
-// Usage: npx tsx orchestrator/src/pipeline.ts targets/<name>.yaml [--hours 7] [--reserve-min 45]
+// Usage: npx tsx orchestrator/src/pipeline.ts targets/<name>.yaml [--hours 7] [--reserve-min 45] [--retry-vacuity]
 // scout -> spec_writer -> prover (rounds) <-> triage -> deeper prover rounds -> vacuity -> shipper -> reporter.
 // Deeper rounds run until --reserve-min minutes before the deadline, which is --hours after the start (budget.ts).
+// --retry-vacuity checks properties again that were rejected only because their vacuity check could not run.
 // State is saved after every property change; a rerun skips work already done (contracts/states.md).
 // Every event is logged to runs/<date>/run.log and runs/<date>/events.jsonl (log/log.ts).
 import { mkdirSync, readFileSync, realpathSync } from "node:fs";
@@ -15,12 +16,12 @@ import { scout } from "./stages/scout.js";
 import { specsSaved, specWriter } from "./stages/spec_writer.js";
 import { maxExamples, prover } from "./stages/prover.js";
 import { triage, triaged } from "./stages/triage.js";
-import { vacuity } from "./stages/vacuity.js";
+import { retryVacuity, vacuity } from "./stages/vacuity.js";
 import { shipper } from "./stages/shipper.js";
 import { reporter } from "./stages/reporter.js";
 import { syncClone } from "../../integrations/sonar/scout.js";
 
-const { target: arg, hours, reserveMin } = parseOptions(process.argv.slice(2));
+const { target: arg, hours, reserveMin, retryVacuity: retry } = parseOptions(process.argv.slice(2));
 // Only files inside the repo's targets/ folder are accepted (no ../ or absolute paths elsewhere).
 const targetsDir = realpathSync(fileURLToPath(new URL("../../targets/", import.meta.url)));
 const yamlPath = realpathSync(arg);
@@ -77,6 +78,13 @@ try {
     await st.save(p);
     logger.change(stage, p);
   };
+
+  if (retry) {
+    for (const p of st.pick("REJECTED")) {
+      const held = retryVacuity(p);
+      if (held) await save(held, "Vacuity");
+    }
+  }
 
   // scout: once per run.
   let functions = st.functions;

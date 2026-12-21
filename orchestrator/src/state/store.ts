@@ -35,6 +35,23 @@ export function move(p: Property, state: string, note: string): Property {
   return { ...p, state, history: [...p.history, { state, at: new Date().toISOString(), note }] };
 }
 
+// Windows refuses a write while another program (antivirus, the search indexer) has the file open. That passes, so try
+// again, up to 8 times. Other errors are thrown on.
+export async function retryLocked<T>(
+  step: () => Promise<T>,
+  sleep: (ms: number) => Promise<unknown> = (ms) => new Promise((done) => setTimeout(done, ms)),
+): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await step();
+    } catch (e) {
+      const code = (e as NodeJS.ErrnoException | undefined)?.code ?? "";
+      if (attempt > 8 || !["EPERM", "EBUSY", "EACCES"].includes(code)) throw e;
+      await sleep(250 * attempt);
+    }
+  }
+}
+
 export async function openState(file: string, runId: string) {
   // redactPii off so property code is stored verbatim; detected secrets are still refused.
   const store = new FileMemoryStore(file, { writeGate: { redactPii: false } });
@@ -50,8 +67,11 @@ export async function openState(file: string, runId: string) {
     else if (r.tags.includes("run")) { if (!lastRun || v.at > lastRun.at) lastRun = v; }
     else if ((props.get(v.id)?.history.length ?? -1) < v.history.length) props.set(v.id, v);
   }
-  const put = (content: unknown, tag: string) =>
-    store.put(createMemoryRecord({ scope: "org", orgId: runId, content: JSON.stringify(content), tags: [tag], importance: 0.5 }));
+  const put = (content: unknown, tag: string) => {
+    // Made once, so a retry writes the same record.
+    const record = createMemoryRecord({ scope: "org", orgId: runId, content: JSON.stringify(content), tags: [tag], importance: 0.5 });
+    return retryLocked(() => store.put(record));
+  };
 
   return {
     props,

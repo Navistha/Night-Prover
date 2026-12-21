@@ -1,5 +1,5 @@
 // Ships a property.
-// Step 1: have Tirion write its pytest file, then run it.
+// Step 1: have Tirion reply with its pytest file, save that in the worktree, then run it.
 // Step 2: if the test passed, open a PR with it and merge or close that PR on SonarCloud's quality gate.
 // Step 3: if the property's state is BROKEN and Triage's verdict is REAL_BUG, open a GitHub issue instead of
 // steps 1 and 2. The property stays BROKEN (contracts/states.md); the issue URL goes in the ship record.
@@ -326,6 +326,15 @@ export function measureCoverage(python: string, worktree: string, property: Prop
 
 // --- Step 1 ----------------------------------------------------------------
 
+/** The last ```python (or ```py) block of a reply, or else its last plain ``` block, ending in one newline. */
+export function testFromReply(text: string): string | undefined {
+  const blocks = [...text.replace(/\r\n?/g, "\n").matchAll(/^```([^`\n]*)\n([\s\S]*?)^```[ \t]*$/gm)]
+    .map(([, language, code]) => ({ language: language.trim().toLowerCase(), code: code.trimEnd() }))
+    .filter(({ code }) => code !== "");
+  const block = blocks.findLast(({ language }) => language === "python" || language === "py") ?? blocks.findLast(({ language }) => language === "");
+  return block && `${block.code}\n`;
+}
+
 export async function writeTest(
   propertyPath: string,
   yamlPath: string,
@@ -352,7 +361,8 @@ export async function writeTest(
   };
   const finish = (): ShipRecord => saveRecord(slug, record);
 
-  if (!callsTarget(python, property.check, fn)) {
+  // A method, Class.method, is called as <object>.method(...).
+  if (!callsTarget(python, property.check, fn.split(".").pop() ?? fn)) {
     record.status = "rejected: check doesn't call target";
     record.reason = `no call to ${fn} in the check code`;
     record.costUsd = 0; // Tirion was never asked
@@ -369,8 +379,8 @@ export async function writeTest(
       worktree,
       propertyFile: resolve(propertyPath),
       instruction:
-        `Write one pytest file under tests/ named ${testName} that checks exactly this property, ` +
-        "using its Hypothesis strategy and check code. Do not change any other file.",
+        `Reply with the complete contents of tests/${testName} in a single \`\`\`python code block, and create or edit no files. ` +
+        "It is one pytest file that checks exactly this property, using its Hypothesis strategy and check code.",
       timeoutSeconds: TIRION_TIMEOUT_SECONDS,
     });
     if (result.sessionId) record.sessionIds.push(result.sessionId);
@@ -398,9 +408,18 @@ export async function writeTest(
     record.reason = `Tirion: ${result.failure}`;
     return finish();
   }
+  const test = testFromReply(result.text ?? "");
+  if (!test) {
+    record.reason = "Tirion's reply has no Python code block";
+    return finish();
+  }
   const testFile = `tests/${testName}`;
-  if (!record.changedFiles.includes(testFile) || !existsSync(inside(worktree, join(worktree, testFile)))) {
-    record.reason = `Tirion finished without writing ${testFile}`;
+  const testPath = inside(worktree, join(worktree, testFile));
+  mkdirSync(join(worktree, "tests"), { recursive: true });
+  writeFileSync(testPath, test);
+  record.changedFiles = changedSince(base, worktree);
+  if (!record.changedFiles.includes(testFile)) {
+    record.reason = `git does not see ${testFile} as a change: the target ignores it or already has it`;
     return finish();
   }
 

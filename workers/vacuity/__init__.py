@@ -25,13 +25,28 @@ MUTMUT = [sys.executable, "-c", "from mutmut.__main__ import cli; cli()"]
 
 TEST_TEMPLATE = """\
 # Written by workers.vacuity for one run; the worktree is cleaned afterwards.
+import functools
+import gc
+import inspect
 import sys
 from pathlib import Path
 
 # Relative to this file: mutmut runs a copy of it that sits next to the mutated code.
 root = Path(__file__).resolve().parents[1]
 sys.path[:0] = [{stubs!r}, str(root / {python_path!r}), str(root)]
+import pytest
 from hypothesis import given, settings
+
+
+@pytest.fixture(scope="module", autouse=True)
+def forget_cached_results():
+    # mutmut runs this test more than once per process; a result that the repo's own code cached would hide a planted bug.
+    for f in gc.get_objects():
+        if type(f) is functools._lru_cache_wrapper:
+            code = getattr(inspect.unwrap(f), "__code__", None)
+            if code and root in Path(code.co_filename).resolve().parents:
+                f.cache_clear()
+
 
 ns = {{}}
 exec({strategy!r}, ns)
@@ -61,37 +76,65 @@ def run(cmd: list[str], wt: Path, timeout_s: float) -> subprocess.CompletedProce
     return subprocess.run(cmd, cwd=wt, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout_s)
 
 
-def locate(wt: Path, target: str) -> tuple[str, str, bool]:
-    """Find `path/file.py::function` in the worktree; return (file path, function name, decorated).
+def locate(wt: Path, target: str) -> tuple[str, str, ast.FunctionDef | ast.AsyncFunctionDef]:
+    """Find `path/file.py::function` or `path/file.py::Class.method`; return (file path, mutmut's name for it, its node).
 
     The returned names are read from the repo's own files (the job's text is only compared with
     them), so nothing from the job file reaches a command line.
     """
-    path, _, function = target.partition("::")
+    path, _, name = target.partition("::")
+    class_name, _, function = name.rpartition(".")
     for file in wt.rglob("*.py"):
         rel = file.relative_to(wt).as_posix()
         if rel != path:
             continue
-        for node in ast.parse(file.read_text(encoding="utf-8")).body:
-            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == function:
-                return rel, node.name, bool(node.decorator_list)
+        scopes = [("x_", ast.parse(file.read_text(encoding="utf-8")).body)]
+        if class_name:
+            classes = [n for n in scopes[0][1] if isinstance(n, ast.ClassDef) and n.name == class_name]
+            scopes = [(f"x\u01c1{c.name}\u01c1", c.body) for c in classes]
+        for prefix, body in scopes:
+            for node in body:
+                if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == function:
+                    return rel, prefix + node.name, node
     raise RuntimeError(f"{target} not found in the target repo")
 
 
-def count_mutants(wt: Path, path: str, function: str, deadline: float) -> tuple[int, int]:
-    """Run mutmut on the function's mutants only; return (caught, total).
+def undecorate(file: Path, node: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
+    """Turn `@d1 @d2 def f` into `def f` followed by `f = d1(d2(f))`, which does the same.
+
+    mutmut skips a decorated function, except one with only @staticmethod or @classmethod; those are left alone.
+    """
+    decorators = node.decorator_list
+    if not decorators or (len(decorators) == 1 and isinstance(decorators[0], ast.Name) and decorators[0].id in {"staticmethod", "classmethod"}):
+        return
+    call = node.name
+    for decorator in reversed(decorators):
+        text = ast.unparse(decorator)
+        if not isinstance(decorator, (ast.Name, ast.Attribute, ast.Call)):
+            text = f"({text})"  # a lambda, say
+        call = f"{text}({call})"
+    lines = file.read_text(encoding="utf-8").split("\n")
+    header = lines[node.lineno - 1]
+    indent = header[: len(header) - len(header.lstrip())]
+    lines.insert(node.end_lineno, f"{indent}{node.name} = {call}")
+    del lines[decorators[0].lineno - 1 : node.lineno - 1]
+    file.write_text("\n".join(lines), encoding="utf-8")
+
+
+def count_mutants(wt: Path, path: str, mangled: str, deadline: float) -> tuple[int, int]:
+    """Run mutmut on the mutants of one function, given by its name in mutmut; return (caught, total).
 
     (0, total) also when the property never runs any mutated code: mutmut then stops early.
     """
     # mutmut names mutants after the import name, for which it only knows the repo root and src/.
     module = path.removesuffix(".py").replace("/", ".").removeprefix("src.")
-    pattern = f"{module}.x_{function}__mutmut_*"
+    pattern = f"{module}.{mangled}__mutmut_*"
     done = run([*MUTMUT, "run", pattern], wt, deadline - time.monotonic())
     output = done.stdout + done.stderr
     if done.returncode != 0 and "could not find any test case for any mutant" not in output:
         raise RuntimeError(f"mutmut run failed (exit {done.returncode}):\n{output[-1500:]}")
     listing = run([*MUTMUT, "results", "--all", "true"], wt, deadline - time.monotonic())
-    statuses = re.findall(rf"^\s*{re.escape(module)}\.x_{re.escape(function)}__mutmut_\d+: (.+?)\s*$", listing.stdout, re.M)
+    statuses = re.findall(rf"^\s*{re.escape(module)}\.{re.escape(mangled)}__mutmut_\d+: (.+?)\s*$", listing.stdout, re.M)
     return sum(s in CAUGHT for s in statuses), len(statuses)
 
 
@@ -112,9 +155,8 @@ def run_job(job: dict) -> dict:
     # Own worktree, so a prover job on the same property never sees the planted bugs.
     wt, stubs = prepare(job["target"], job["work_dir"], prop["id"] + "@vacuity")
     try:
-        path, function, is_decorated = locate(wt, prop["target"])
-        if is_decorated:
-            raise RuntimeError(f"{prop['target']} is decorated; mutmut does not mutate decorated functions, so vacuity cannot be checked")
+        path, mangled, node = locate(wt, prop["target"])
+        undecorate(wt / path, node)
         test = wt / TEST_FILE
         test.parent.mkdir(exist_ok=True)
         test.write_text(
@@ -129,10 +171,10 @@ def run_job(job: dict) -> dict:
         )
         (wt / "setup.cfg").write_text(mutmut_config(wt, path), encoding="utf-8")
 
-        result["mutants_killed"], result["mutants_total"] = count_mutants(wt, path, function, deadline)
+        result["mutants_killed"], result["mutants_total"] = count_mutants(wt, path, mangled, deadline)
         if result["mutants_killed"] == 0:
             result["status"] = "REJECTED"
-            result["error"] = f"vacuous: killed 0 of {result['mutants_total']} mutants of {function}"
+            result["error"] = f"vacuous: killed 0 of {result['mutants_total']} mutants of {prop['target'].partition('::')[2]}"
         else:
             for _ in range(RERUNS):
                 rerun = run([sys.executable, "-m", "pytest", TEST_FILE, "-q", "-p", "no:cacheprovider"], wt, deadline - time.monotonic())

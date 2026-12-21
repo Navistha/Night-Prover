@@ -24,11 +24,19 @@ const lastLine = (s: string | null) => {
   return line.length > 300 ? `${line.slice(0, 297)}...` : line;
 };
 
-// The worker refuses a decorated function with this message, because mutmut does not mutate those.
+// The worker used to refuse a decorated function with this message; a result saved back then can still have it.
 const isUnsupported = (r: Result) => r.status === "ERROR" && /is decorated; mutmut does not mutate/.test(r.error ?? "");
 
 const jobId = (p: Property) => `${p.id}@r${p.round}@vacuity`;
-const jobDir = (p: Property, workDir: string) => insideRepo(join(workDir, "vacuity", jobId(p).replace(/[^A-Za-z0-9_.-]/g, "_")));
+export const jobDir = (p: Property, workDir: string) => insideRepo(join(workDir, "vacuity", jobId(p).replace(/[^A-Za-z0-9_.-]/g, "_")));
+
+// --retry-vacuity: a property rejected only because its check could not run goes back to HELD, without its saved result.
+// Any other property, a vacuous or flaky one included, gives undefined and stays as it is.
+export function retryVacuity(p: Property, workDir = ".np-work"): Property | undefined {
+  if (p.state !== "REJECTED" || !/^vacuity_(unsupported|error):/.test(p.history.at(-1)?.note ?? "")) return undefined;
+  rmSync(jobDir(p, workDir), { recursive: true, force: true, maxRetries: 3 });
+  return move(p, "HELD", "vacuity check retried: the worker was updated");
+}
 
 // Runs workers.vacuity (mutmut on the target function, then 5 reruns). HELD | INCONCLUSIVE -> VACUITY_CHECKED | REJECTED.
 // A finished job is loaded from its result file instead of run again; an ERROR is retried once, then the property

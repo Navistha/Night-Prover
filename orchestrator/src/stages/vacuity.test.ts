@@ -1,12 +1,12 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { Property } from "../state/store.js";
+import { move, type Property } from "../state/store.js";
 import { WorkerTimeoutError, type Spawn } from "../worker.js";
 import { openLog } from "../log/log.js";
-import { vacuity } from "./vacuity.js";
+import { jobDir, retryVacuity, vacuity } from "./vacuity.js";
 
 // Work dirs must be inside the repo; .np-work/ is gitignored.
 const np = fileURLToPath(new URL("../../../.np-work/", import.meta.url));
@@ -120,6 +120,36 @@ test("rerunning the same job loads the result file without running the worker", 
   const second = await vacuity(prop, target, noLog, f.run, dir);
   assert.equal(f.jobs.length, 1);
   assert.equal(second.state, "VACUITY_CHECKED");
+});
+
+test("--retry-vacuity: a check that could not run is HELD again and really runs again", async () => {
+  for (const result of [REASONS[2][1], ERROR]) {
+    const f = fake(result, result);
+    const dir = workDir();
+    const rejected = await vacuity(prop, target, noLog, f.run, dir);
+    assert.equal(rejected.state, "REJECTED");
+    const held = retryVacuity(rejected, dir)!;
+    assert.equal(held.state, "HELD");
+    assert.equal(held.history.at(-1)?.note, "vacuity check retried: the worker was updated");
+    assert.equal(held.history.length, rejected.history.length + 1);
+    assert.ok(!existsSync(jobDir(held, dir)));
+
+    const again = fake(CHECKED);
+    assert.equal((await vacuity(held, target, noLog, again.run, dir)).state, "VACUITY_CHECKED");
+    assert.equal(again.jobs.length, 1);
+  }
+});
+
+test("--retry-vacuity: every other property stays as it is, and keeps its saved result", () => {
+  const dir = workDir();
+  mkdirSync(jobDir(prop, dir), { recursive: true });
+  for (const note of [REASONS[0][2], REASONS[1][2], "sonar gate failed: x", "rewrite limit"]) {
+    assert.equal(retryVacuity(move(prop, "REJECTED", note), dir), undefined, note);
+  }
+  // Only the last note counts, and only on a rejected property.
+  assert.equal(retryVacuity(move(move(prop, "REJECTED", "vacuity_error: x"), "REJECTED", "vacuous: x"), dir), undefined);
+  assert.equal(retryVacuity(move(prop, "HELD", "vacuity_error: x"), dir), undefined);
+  assert.ok(existsSync(jobDir(prop, dir)));
 });
 
 test("broken setup and paths outside the repo stop the run", async () => {

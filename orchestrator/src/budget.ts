@@ -13,13 +13,17 @@ type Log = (kind: string, message: string, data?: Record<string, unknown>) => vo
 const MINUTE = 60_000;
 const PAUSE_MS = 30 * MINUTE;
 
-export const USAGE = "usage: pipeline.ts targets/<name>.yaml [--hours <h>] [--reserve-min <m>]";
+export const USAGE = "usage: pipeline.ts targets/<name>.yaml [--hours <h>] [--reserve-min <m>] [--retry-vacuity]";
 
-export function parseOptions(argv: string[]): { target: string; hours: number; reserveMin: number } {
+export function parseOptions(argv: string[]): { target: string; hours: number; reserveMin: number; retryVacuity: boolean } {
   const { values, positionals } = parseArgs({
     args: argv,
     allowPositionals: true,
-    options: { hours: { type: "string", default: "7" }, "reserve-min": { type: "string", default: "45" } },
+    options: {
+      hours: { type: "string", default: "7" },
+      "reserve-min": { type: "string", default: "45" },
+      "retry-vacuity": { type: "boolean", default: false },
+    },
   });
   if (positionals.length !== 1) throw new Error(USAGE);
   const number = (name: "hours" | "reserve-min") => {
@@ -27,7 +31,7 @@ export function parseOptions(argv: string[]): { target: string; hours: number; r
     if (!/^\d+(\.\d+)?$/.test(text)) throw new Error(`--${name} must be a number of 0 or more, not '${text}'. ${USAGE}`);
     return Number(text);
   };
-  return { target: positionals[0], hours: number("hours"), reserveMin: number("reserve-min") };
+  return { target: positionals[0], hours: number("hours"), reserveMin: number("reserve-min"), retryVacuity: values["retry-vacuity"] ?? false };
 }
 
 // The run's deadline. A run that never finished keeps its saved one, so a crash does not buy extra time.
