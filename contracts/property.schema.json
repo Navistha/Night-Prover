@@ -13,9 +13,9 @@
       "pattern": "^[A-Za-z_][A-Za-z0-9_.]*\\.[A-Za-z_][A-Za-z0-9_]*#[a-z0-9]+(-[a-z0-9]+)*$"
     },
     "target": {
-      "description": "path/file.py::function, path relative to the target repo root.",
+      "description": "path/file.py::function or path/file.py::Class.method, path relative to the target repo root.",
       "type": "string",
-      "pattern": "^[^:]+\\.py::[A-Za-z_][A-Za-z0-9_]*$"
+      "pattern": "^[^:]+\\.py::[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)?$"
     },
     "claim": {
       "description": "One plain-English sentence.",

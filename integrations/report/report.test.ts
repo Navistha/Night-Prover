@@ -87,7 +87,7 @@ test("busy night: the bug leads, every outcome is counted once, and the resume i
   const vouched = section(md, "What we can now vouch for");
   assert.equal(vouched.match(/proven/g)?.length, 1);
   assert.ok(vouched.includes(`no counterexample in 4,000 inputs | [PR #23](${prUrl(23)}), gate passed`));
-  assert.ok(vouched.includes("PR not opened: Tirion failed; not retried automatically (rerun ship.ts for this rule)"));
+  assert.ok(vouched.includes("PR not opened: Tirion failed; it is tried again on the next run"));
 
   assert.match(section(md, "Coverage holes"), /`slugify` \(shop\/text\.py\): never tried "non latin letters"\n\nThe rules passed, but never on these kinds of input, so treat those cases as untested\.\n$/);
   assert.ok(!md.includes("Tomorrow night"));

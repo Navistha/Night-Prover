@@ -5,7 +5,7 @@ import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { SpecInput } from "../state/store.js";
 import { PlanLimitError } from "../tirion.js";
-import { specsSaved, specWriter, type WriteSpecs } from "./spec_writer.js";
+import { ID, specsSaved, specWriter, type WriteSpecs } from "./spec_writer.js";
 
 // Work dirs must be inside the repo; .np-work/ is gitignored.
 const np = fileURLToPath(new URL("../../../.np-work/", import.meta.url));
@@ -47,6 +47,17 @@ test("PROPOSED properties in the pipeline's states, Tirion run in the target che
   }
   const schema = JSON.parse(readFileSync(new URL("../../../contracts/property.schema.json", import.meta.url), "utf8"));
   assert.deepEqual(Object.keys(props[0]).sort(), [...schema.required].sort());
+});
+
+test("a method's properties are kept, and the ID pattern is the contract's", async () => {
+  const method = { ...fn, target: "pkg/mod.py::Broker.submit" };
+  const f = fake([{ ...good("a"), id: "pkg.mod.Broker.submit#a" }]);
+  const [p] = await specWriter(method, "/c", (m) => assert.fail(m), f.write, workDir());
+  const { id, target } = JSON.parse(readFileSync(new URL("../../../contracts/property.schema.json", import.meta.url), "utf8")).properties;
+  assert.equal(ID.source, id.pattern);
+  assert.match(p.id, new RegExp(id.pattern));
+  assert.equal(p.target, method.target);
+  assert.match(p.target, new RegExp(target.pattern));
 });
 
 test("drops properties that break the contract, duplicates and ids of another function", async () => {

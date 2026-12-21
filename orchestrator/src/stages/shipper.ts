@@ -42,6 +42,7 @@ function settle(p: Property, r: ShipRecord): Property | undefined {
 // VACUITY_CHECKED -> SHIPPED | REJECTED, and BROKEN with a REAL_BUG verdict -> BROKEN with its issue filed.
 // ship.ts exits 0 when it reached an outcome and 1 when it did not; its record says which, so the record decides.
 // Without a final outcome the same property is returned and the reason is logged.
+// A saved failure that published nothing (no PR, no issue) is run again; any other saved record is used as it is.
 export async function shipper(
   p: Property,
   target: Pick<Target, "yaml">,
@@ -56,13 +57,24 @@ export async function shipper(
   const propertyPath = saveJson(workDir, "properties", p.id, contractProperty(p));
   const args = [SHIP, propertyPath, target.yaml, ...(bug ? [p.verdict_path!] : [])];
 
+  const readRecord = (): ShipRecord | undefined => {
+    if (!existsSync(recordPath)) return undefined;
+    const record: ShipRecord = JSON.parse(readFileSync(recordPath, "utf8"));
+    if (record.property !== p.id) throw new Error(`${recordPath} belongs to ${record.property}, not ${p.id}`);
+    return record;
+  };
+  const unpublished = (r: ShipRecord) => r.status === "failed" && !r.pr && !r.issue;
+  const planLimited = (r: ShipRecord) => r.status === "failed" && PLAN_LIMIT.test(r.reason ?? "");
+
   let ended = "";
-  if (!existsSync(recordPath)) {
+  let record = readRecord();
+  if (!record || (unpublished(record) && !planLimited(record))) {
     // ship.ts only notices this after it has paid for the test and saved a record.
     if (!bug && !process.env.SONAR_TOKEN?.trim()) {
       log(`${p.id}: not shipped, because SONAR_TOKEN is not set. Set it and run again.`);
       return p;
     }
+    rmSync(recordPath, { force: true }); // or an old failure would pass for this attempt's result
     try {
       // The same as `npx tsx ship.ts ...`, but npx finds no tsx in the repo root and cannot be spawned directly on Windows.
       ended = `exit code ${await run(process.execPath, ["--import", import.meta.resolve("tsx"), ...args], ROOT, TIMEOUT_S * 1000)}`;
@@ -70,16 +82,15 @@ export async function shipper(
       if (!(e instanceof WorkerTimeoutError)) throw e;
       ended = `timed out after ${TIMEOUT_S / 60} minutes`;
     }
-    if (!existsSync(recordPath)) {
+    record = readRecord();
+    if (!record) {
       log(`${p.id}: the ship script stopped without a result (${ended}). It will be tried again on the next run.`);
       return p;
     }
   }
 
-  const record: ShipRecord = JSON.parse(readFileSync(recordPath, "utf8"));
-  if (record.property !== p.id) throw new Error(`${recordPath} belongs to ${record.property}, not ${p.id}`);
   // ship.ts runs on its own, so a plan limit only shows in its record. That is no result: without the record it starts over.
-  if (record.status === "failed" && PLAN_LIMIT.test(record.reason ?? "")) {
+  if (planLimited(record)) {
     rmSync(recordPath);
     throw new PlanLimitError(`ship.ts: Claude plan usage limit: ${record.reason}`);
   }
@@ -88,9 +99,9 @@ export async function shipper(
 
   const why = [record.status, record.reason, record.pytest && `pytest ${record.pytest.result}`, ended].filter(Boolean).join(", ");
   const link = record.pr ? ` PR: ${record.pr.url}.` : "";
-  log(
-    `${p.id}: no final ${bug ? "issue" : "ship"} result yet (${why}).${link} It is not retried automatically; to finish it, run ` +
-      `npx --prefix orchestrator tsx ${args.map((a) => `"${a}"`).join(" ")} and then the pipeline again.`,
-  );
+  const next = unpublished(record)
+    ? "Nothing was published, so it will be tried again on the next run."
+    : `It is not retried automatically; to finish it, run npx --prefix orchestrator tsx ${args.map((a) => `"${a}"`).join(" ")} and then the pipeline again.`;
+  log(`${p.id}: no final ${bug ? "issue" : "ship"} result yet (${why}).${link} ${next}`);
   return p;
 }

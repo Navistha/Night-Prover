@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { importName, parseTargetYaml } from "../sonar/scout.ts";
-import { importPaths, issueBody, measureCoverage, runPytest, testFromReply } from "./ship.ts";
+import { importPaths, issueBody, measureCoverage, readProperty, runPytest, testFromReply } from "./ship.ts";
 
 const yaml = (extra = "") => `repo: https://github.com/o/r\nsonar_organization: o\nsonar_project_key: k\n${extra}`;
 const CHECK = "from np_demo.maths import double\n\ndef check(x):\n    assert double(x) == x + x\n";
@@ -24,6 +24,23 @@ test("python_path: default, tidied, and refused outside the repo", () => {
   }
   for (const bad of ["..", "../x", "src/../..", "/etc", "C:/x", "a\\b"]) {
     assert.throws(() => parseTargetYaml(yaml(`python_path: ${bad}\n`)), /python_path/, bad);
+  }
+});
+
+test("property schema: a target is a function or Class.method, and nothing else", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "np-schema-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const path = join(root, "property.json");
+  const read = (target: string) => {
+    const id = `src.broker.${target.split("::")[1]}#keeps-cash`;
+    writeFileSync(path, JSON.stringify({ ...property, id, target, round: 1, rewrites: 0, history: [] }));
+    return readProperty(path);
+  };
+  for (const good of ["src/broker.py::submit", "src/broker.py::SimulatedBroker.submit", "src/broker.py::_Broker.__init__"]) {
+    assert.equal(read(good).target, good);
+  }
+  for (const bad of ["src/broker.py::A.b.c", "src/broker.py::A.", "src/broker.py::.b", "src/broker.py::A.1b", "src/broker.txt::A.b"]) {
+    assert.throws(() => read(bad), /property\.target does not match/, bad);
   }
 });
 

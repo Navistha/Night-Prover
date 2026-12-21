@@ -423,7 +423,7 @@ function evidence(p: Property): string {
 function pullRequest(c: Context, p: Property): string {
   const ship = shipOf(c, p);
   const pr = prLink(c, p);
-  if (!pr) return /^Tirion\b/.test(ship?.reason ?? "") ? "PR not opened: Tirion failed; not retried automatically (rerun ship.ts for this rule)" : "PR not opened yet";
+  if (!pr) return /^Tirion\b/.test(ship?.reason ?? "") ? "PR not opened: Tirion failed; it is tried again on the next run" : "PR not opened yet";
   const gates = { OK: "gate passed", ERROR: "gate failed", NO_RESULT: "no gate result yet" };
   const noted = lastNote(p).startsWith("quality gate passed") ? gates.OK : `gate result ${MISSING}`;
   return `${pr}, ${ship?.gate ? gates[ship.gate.status] : noted}`;

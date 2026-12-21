@@ -60,7 +60,7 @@ wanted = 1
 | `round_price` (shop/pricing.py) | A rounded price has at most two decimals | no counterexample in 4,000 inputs | [PR #23](https://github.com/example/demo-shop/pull/23), gate passed |
 | `slugify` (shop/text.py) | Making a slug of a slug changes nothing | proven (CrossHair, every path checked) | [PR #24](https://github.com/example/demo-shop/pull/24), gate passed |
 | `slugify` (shop/text.py) | A slug only has letters, digits and dashes | no counterexample in 2,000 inputs | [PR #25](https://github.com/example/demo-shop/pull/25), gate passed |
-| `vat` (shop/tax.py) | VAT is never negative | no counterexample in 2,000 inputs | PR not opened: Tirion failed; not retried automatically (rerun ship.ts for this rule) |
+| `vat` (shop/tax.py) | VAT is never negative | no counterexample in 2,000 inputs | PR not opened: Tirion failed; it is tried again on the next run |
 
 ## Coverage holes
 
