@@ -15,7 +15,7 @@ const props = RULES.map(([target, slug, claim], index) =>
     ...firstRound(index, "HELD", heldNote("2,000")),
     [120 + 10 * index, "ATTACKING", "deeper round 2: up to 4,000 inputs, aimed at untested inputs"],
     [128 + 10 * index, "HELD", heldNote("4,000")],
-    [150 + index, "VACUITY_CHECKED", "mutants killed 4/4"],
+    [150 + index, "VACUITY_CHECKED", "killed 4 of 4 planted bugs; passed 5 reruns"],
     [RERUN + 30 + 20 * index, "SHIPPED", merged(41 + index)],
   ], { round: 2, examples_run: 6000, bins_hit: { typical: 2500, empty: 80 } }),
 );

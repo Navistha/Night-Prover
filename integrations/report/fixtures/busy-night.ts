@@ -3,7 +3,7 @@ import type { ReportInput } from "../report.js";
 import { event, firstRound, functionsFound, heldNote, issueUrl, merged, prUrl, rule, runEnd, runStart, shippedRecord, shipRecord, TARGET, withChanges } from "./build.js";
 
 const HELD = heldNote("2,000");
-const PASSED = "mutants killed 3/4";
+const PASSED = "killed 17 of 18 planted bugs; passed 5 reruns";
 const hit = { typical: 900, empty: 41 };
 
 const DISCOUNT = "apply_discount promises a price of zero or more, but a discount above 100% gives a negative price. The last line subtracts without a lower limit.";
@@ -100,12 +100,19 @@ const props = [
   vatPositive, totalOrder, release, reserveAnswer, discountOrder, truncate, truncatePrefix,
 ];
 
+const functions = [...new Set(props.map((p) => p.target))];
+// The Spec Writer asks once per function, Triage once per broken rule (not at the rewrite limit).
+const aiCall = (minute: number, stage: string, costUsd: number) =>
+  event(minute, stage, "ai_call", `Asked Tirion (session sess_${minute}), estimated cost $${costUsd.toFixed(4)}.`, { cost_usd: costUsd, session_id: `sess_${minute}` });
+
 export const busyNight: ReportInput = {
   target: TARGET,
   props,
   events: withChanges(props, [
     runStart(0, 0),
-    functionsFound(1, [...new Set(props.map((p) => p.target)), "shop/mail.py::send", "shop/mail.py::render"]),
+    functionsFound(1, [...functions, "shop/mail.py::send", "shop/mail.py::render"]),
+    ...functions.map((_, index) => aiCall(1.5 + index / 20, "SpecWriter", 0.15)),
+    ...[170, 172, 174, 176, 178, 200].map((minute) => aiCall(minute - 0.5, "Triage", 0.1)),
     // Killed here: no crash event, the log just goes quiet after the tenth rule's round started at minute 110.
     runStart(112, 15),
     event(112.1, "Pipeline", "resume", "Resumed after crash during the Prover step, at property 10 of 15: 9 of 15 had already finished that step.", {
@@ -136,4 +143,9 @@ export const busyNight: ReportInput = {
     [discountBug.id]: { verdict: "REAL_BUG", explanation: DISCOUNT, failing_input: { price: 1, percent: 101 } },
     [reserveBug.id]: { verdict: "REAL_BUG", explanation: RESERVE, failing_input: { stock: 0, wanted: 1 } },
   },
+  reviews: { 8: { status: "confirmed" } }, // #9 is awaiting review
+  knownBugs: [
+    { function: "shop/pricing.py::apply_discount", description: "a discount above 100% gives a negative price" },
+    { function: "shop/mail.py", description: "a retry sends the mail twice" },
+  ],
 };

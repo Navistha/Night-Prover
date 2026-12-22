@@ -42,7 +42,11 @@ export interface Target {
   include: string[];
   exclude: string[];
   pythonPath: string; // the folder the code is imported from, such as src; "." is the repo root
+  knownBugs?: KnownBug[]; // known_bugs: bugs we know are there, for the report's benchmark; never shown to the agents
 }
+
+/** One entry of known_bugs in the target yaml: `- { function: path/file.py::name, description: "..." }`. */
+export type KnownBug = { function: string; description: string };
 
 export interface RankedFunction {
   target: string;
@@ -110,6 +114,35 @@ function parseScalar(raw: string): string {
   return quoted ? quoted[2] : raw.replace(/(^|\s)#.*$/, "").trim();
 }
 
+/** `{ key: value, key: "quoted, value" }` on one line, as known_bugs items are written. */
+function parseFlowMap(raw: string, key: string): Record<string, string> {
+  const inner = /^\{(.*)\}$/.exec(raw.trim())?.[1];
+  if (inner === undefined) throw new Error(`"${key}" items must look like { function: path/file.py::name, description: "..." }: ${raw}`);
+  const parts: string[] = [];
+  let part = "";
+  let quote: string | undefined;
+  for (const char of inner) {
+    if (quote) {
+      if (char === quote) quote = undefined;
+    } else if (char === '"' || char === "'") {
+      quote = char;
+    } else if (char === ",") {
+      parts.push(part);
+      part = "";
+      continue;
+    }
+    part += char;
+  }
+  parts.push(part);
+  const map: Record<string, string> = {};
+  for (const field of parts.filter((text) => text.trim() !== "")) {
+    const [, name, value] = /^\s*([A-Za-z_]\w*)\s*:\s(.*)$/.exec(field) ?? [];
+    if (!name) throw new Error(`"${key}" items must be "name: value" pairs: ${raw}`);
+    map[name] = parseScalar(value.trim());
+  }
+  return map;
+}
+
 /** Parses the subset of yaml that targets use: `key: value` and `key:` + `- item` lists. */
 export function parseTargetYaml(text: string): Target {
   const values = new Map<string, string | string[]>();
@@ -148,12 +181,26 @@ export function parseTargetYaml(text: string): Target {
       return dropTrailingSlashes(path.replaceAll("\\", "/").replace(/^\.\//, ""));
     });
   };
+  const paths_ = (key: string): string[] => {
+    const value = values.get(key) ?? [];
+    if (!Array.isArray(value)) throw new Error(`"${key}" in the target yaml must be a list`);
+    return value;
+  };
   const folder = values.has("python_path") ? text_("python_path") : ".";
   const pythonPath = folder === "." ? folder : dropTrailingSlashes(folder.replace(/^\.\//, ""));
   if (pythonPath !== "." && !pythonPath.split("/").every((part) => /^[\w.-]+$/.test(part) && !/^\.+$/.test(part))) {
     throw new Error(`"python_path" in the target yaml must be a folder inside the repo, like src: ${folder}`);
   }
+  const knownBugs = paths_("known_bugs").map((item): KnownBug => {
+    const { function: fn, description } = parseFlowMap(item, "known_bugs");
+    if (!fn || !/^[^:\s]+\.py(?:::\w+(?:\.\w+)*)?$/.test(fn)) {
+      throw new Error(`"known_bugs" needs a function like path/file.py::name (or a file, path/file.py): ${item}`);
+    }
+    if (!description?.trim()) throw new Error(`"known_bugs" needs a description: ${item}`);
+    return { function: fn, description: description.trim() };
+  });
   return {
+    ...(knownBugs.length > 0 ? { knownBugs } : {}),
     pythonPath,
     repo: text_("repo"),
     organization: text_("sonar_organization"),

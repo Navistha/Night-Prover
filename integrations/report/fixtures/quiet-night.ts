@@ -12,7 +12,7 @@ const RULES = [
 const props = RULES.map(([target, slug, claim], index) =>
   rule(target, slug, claim, [
     ...firstRound(index, "HELD", heldNote("2,000")),
-    [70 + index, "VACUITY_CHECKED", "mutants killed 4/4"],
+    [70 + index, "VACUITY_CHECKED", "killed 4 of 4 planted bugs; passed 5 reruns"],
     [80 + 10 * index, "SHIPPED", merged(31 + index)],
   ], { examples_run: 2000, bins_hit: { typical: 900, empty: 41 } }),
 );
