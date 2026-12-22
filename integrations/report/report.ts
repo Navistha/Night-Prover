@@ -1,13 +1,15 @@
-// Builds the morning report and writes it to reports/<date the night's first run started>-<name>.md.
+// Builds the morning report and writes it to reports/<date the night's first run started>-<name>.md,
+// and with --html also to reports/<date>-<name>.html, a self-contained page from the same data.
 //
-//   npx tsx integrations/report/report.ts targets/<name>.yaml
+//   npx tsx integrations/report/report.ts targets/<name>.yaml [--html]
 //
 // Run it from the repo root, after the pipeline has exited, or the report says the run stopped early.
+// The pipeline's Reporter stage writes the same report to runs/<name>/report.md (orchestrator/src/stages/reporter.ts).
 // It only reads the saved state, the run logs, the ship records, Triage's verdicts, the target yaml (known_bugs)
 // and, with `gh issue view`, how each bug's issue was reviewed.
 //
-// buildReport itself is pure: its caller reads the files and passes their contents in.
-// Numbers come only from the input. What the input does not say is shown as "not recorded".
+// buildReport and buildHtml are pure: their caller reads the files and passes their contents in.
+// Numbers come only from the input. What the input does not say is shown as "not recorded", or left out.
 
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -52,7 +54,10 @@ export type ReportInput = {
 
 const MISSING = "not recorded";
 const MAX_VALUE = 160; // characters shown of one failing argument
-const MAX_SENTENCES = 300; // characters of whole sentences shown from an explanation or a review comment
+const MAX_SENTENCES = 300; // characters of whole sentences shown from a review comment
+const MAX_WRONG = 280; // characters of "What goes wrong", taken from Triage's explanation
+const MAX_INPUT_LINE = 120; // a failing input longer than this on one line goes in a code block
+const MAX_CELL = 120; // characters of outside text in a table cell outside a details block
 
 // --- Text ------------------------------------------------------------------
 
@@ -61,10 +66,17 @@ function plain(text: string): string {
   return text.replace(/\s+/g, " ").trim().replaceAll("|", "\\|").replace(/<(?=[a-z/!?])/gi, "\\<").replaceAll("](", "]\\(");
 }
 
+/** plain(), shortened with "…" to fit a table cell; the full text is in the details block. */
+function cell(text: string): string {
+  const flat = text.replace(/\s+/g, " ").trim();
+  return plain(flat.length > MAX_CELL ? `${flat.slice(0, MAX_CELL - 1).trimEnd()}…` : flat);
+}
+
 const num = (value: number) => value.toLocaleString("en-US");
 const count = (value: number, noun: string) => `${num(value)} ${noun}${value === 1 ? "" : "s"}`;
 const when = (at: string) => stamp(new Date(at)).slice(0, 16);
 const ms = (at: string) => new Date(at).getTime();
+const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 function duration(milliseconds: number): string {
   const minutes = Math.round(milliseconds / 60_000);
@@ -77,10 +89,14 @@ function link(label: string, url: string | undefined): string | undefined {
   return /^https:\/\/[^\s()<>|]+$/.test(url) ? `[${label}${number ? ` #${number}` : ""}](${url})` : plain(url);
 }
 
+/** "`name` (path/file.py)" */
 function functionName(target: string): string {
   const [file, name] = target.split("::");
   return `\`${name}\` (${file})`;
 }
+
+/** "`name`" */
+const shortName = (target: string) => `\`${target.split("::")[1] ?? target}\``;
 
 const table = (head: string[], rows: string[][]) =>
   [head, head.map(() => "---"), ...rows].map((cells) => `| ${cells.join(" | ")} |`).join("\n");
@@ -109,24 +125,30 @@ function isClosed(text: string): boolean {
   return parens === 0 && curly === 0 && single === 0 && !double && !backtick;
 }
 
+const sentencesOf = (text: string) => [...new Intl.Segmenter("en", { granularity: "sentence" }).segment(text)].map(({ segment }) => segment);
+
 /**
- * The first whole sentences of `text`, at most MAX_SENTENCES characters, never stopping inside a quote or parenthesis.
- * If even the first sentence is longer, its start up to a word boundary with nothing left open, and "...".
+ * The first whole sentences of `text`, at most `max` characters and `most` sentences, never stopping inside a quote
+ * or parenthesis. If even the first sentence is longer, its start up to a word boundary with nothing left open, and "...".
  */
-function sentences(text: string): string {
+function sentences(text: string, max = MAX_SENTENCES, most = Infinity): string {
   let taken = "";
   let kept = "";
-  for (const { segment } of new Intl.Segmenter("en", { granularity: "sentence" }).segment(text)) {
+  let used = 0;
+  for (const segment of sentencesOf(text)) {
     taken += segment;
-    if (taken.trim().length > MAX_SENTENCES) break;
-    if (isClosed(taken)) kept = taken;
+    if (taken.trim().length > max) break;
+    if (!isClosed(taken)) continue; // a full stop inside a quote or parenthesis ends no sentence
+    used += 1;
+    if (used > most) break;
+    kept = taken;
   }
   if (kept.trim()) return kept.trim();
   let words = "";
   let start = "";
   for (const word of text.split(" ")) {
     const next = words ? `${words} ${word}` : word;
-    if (next.length > MAX_SENTENCES - 3) break;
+    if (next.length > max - 3) break;
     words = next;
     if (isClosed(words)) start = words;
   }
@@ -166,6 +188,11 @@ function attacksOf(p: Property): Attack[] {
   return attacks;
 }
 
+/** "proven" is only ever said of a CrossHair result. */
+const isProven = (attack: Attack | undefined) => attack?.state === "HELD" && /^proven\b.*CrossHair/i.test(attack.note);
+/** The notes deeperRound() in orchestrator/src/budget.ts writes. */
+const DEEPER = /^deeper round \d+:/;
+
 function inputsTried(props: Property[]): { total: number; text: string } {
   const attacks = props.flatMap(attacksOf);
   const counted = attacks.filter((attack) => attack.inputs !== undefined);
@@ -174,7 +201,7 @@ function inputsTried(props: Property[]): { total: number; text: string } {
   return { total, text: counted.length < attacks.length ? `at least ${num(total)}` : num(total) };
 }
 
-/** The outcomes counted as "Couldn't verify", with their group labels in that section. */
+/** The outcomes that end a rule without a bug or a vouch. Vacuous rules are listed apart, as thrown away. */
 const NOT_VERIFIED = {
   inconclusive: "Inconclusive",
   vacuous: "Vacuous",
@@ -228,14 +255,20 @@ function plantedOf(p: Property): Planted | undefined {
   return killed === undefined ? undefined : { killed: Number(killed), total: Number(total) };
 }
 
-/** Planted bugs caught, summed over the shipped rules; `rules` counts those that have the numbers. */
-function plantedIn(shipped: Property[]): Planted & { rules: number; percent?: string } {
-  const known = shipped.map(plantedOf).filter((planted) => planted !== undefined);
+/** The rules that passed the vacuity check: the planted-bug catch rate is theirs. */
+const passedVacuity = (props: Property[]) => props.filter((p) => p.history.some(({ state }) => state.toUpperCase() === "VACUITY_CHECKED"));
+
+/** Planted bugs caught, summed over `rules`; `rules` in the result counts those that have the numbers. */
+function plantedIn(rules: Property[]): Planted & { rules: number; percent?: string } {
+  const known = rules.map(plantedOf).filter((planted) => planted !== undefined);
   const killed = known.reduce((sum, planted) => sum + planted.killed, 0);
   const total = known.reduce((sum, planted) => sum + planted.total, 0);
   // Rounded down, so a rule set that missed one planted bug never shows 100%.
   return { killed, total, rules: known.length, percent: total > 0 ? `${Math.floor((killed * 100) / total)}%` : undefined };
 }
+
+const caughtText = ({ killed, total, percent }: Planted & { percent?: string }) =>
+  `${num(killed)} of ${count(total, "planted bug")} caught (${percent})`;
 
 // --- Raw errors in plain words ---------------------------------------------
 // The raw text stays in the PR or issue, the ship record and the run log. Unknown errors are not copied here either.
@@ -248,22 +281,29 @@ function crashInWords(error: string): string {
   return worker ? `the ${worker} worker failed to run` : "unexpected error, see run.log";
 }
 
-/** Why a prover round was inconclusive, from the notes orchestrator/src/stages/prover.ts writes. */
-function inconclusiveInWords({ note, inputs }: Attack): string {
+const missingPackage = (note: string) =>
+  /^the prover failed twice: /.test(note) ? /No module named '?([\w.]+)/i.exec(note)?.[1] : undefined;
+
+/** Why a prover round was inconclusive, from the notes orchestrator/src/stages/prover.ts writes, without its numbers. */
+function inconclusiveReason(note: string): string {
   const failed = /^the prover failed twice: (.*)$/.exec(note)?.[1];
   if (failed !== undefined) {
-    const missing = /No module named '?([\w.]+)/i.exec(failed)?.[1];
+    const missing = missingPackage(note);
     if (missing) return `couldn't run: the target needs the '${missing}' package`;
     if (/^(?:ImportError|ModuleNotFoundError)\b/.test(failed)) return "couldn't run: the target's code could not be imported";
     return /timed out/.test(failed) ? "couldn't run: the Prover got stuck and ran out of time" : "couldn't run: the Prover hit an unexpected error";
   }
   const seconds = /^timed out after (\d+)s/.exec(note)?.[1];
-  let reason = "the Prover stopped without a clear answer";
-  if (seconds) reason = `ran out of time after ${seconds} seconds`;
-  else if (note.startsWith("Unsatisfiable")) reason = "the Prover could not generate any input that fits the rule";
-  else if (note.startsWith("Flaky")) reason = "the same input gave different results";
-  else if (note.startsWith("FailedHealthCheck")) reason = "generating fitting inputs was too slow";
-  return inputs ? `${reason}; no counterexample in ${num(inputs)} inputs` : reason;
+  if (seconds) return `the Prover ran out of time after ${seconds} seconds`;
+  if (note.startsWith("Unsatisfiable")) return "the Prover could not generate any input that fits the rule";
+  if (note.startsWith("Flaky")) return "the same input gave different results";
+  if (note.startsWith("FailedHealthCheck")) return "generating fitting inputs was too slow";
+  return "the Prover stopped without a clear answer";
+}
+
+function inconclusiveInWords({ note, inputs }: Attack): string {
+  const reason = inconclusiveReason(note);
+  return inputs && !reason.startsWith("couldn't run") ? `${reason}; no counterexample in ${num(inputs)} inputs` : reason;
 }
 
 const METRICS: Record<string, string> = {
@@ -293,10 +333,11 @@ function gateInWords(conditions: string[]): string {
   return [...known, ...(unknown > 0 ? [`${count(unknown, "other check")} failed`] : [])].join("; ");
 }
 
-function vacuousInWords(p: Property): string {
+/** What the vacuity check found for a vacuous rule: "vacuous: killed 0 of 6 mutants of release" (workers/vacuity). */
+function caughtNone(p: Property): string {
   const total = /killed 0 of (\d+) mutants/.exec(lastNote(p))?.[1];
-  if (total === "0") return "we found no way to plant a bug, so we can't tell whether the rule can fail";
-  return `the rule noticed none of the ${total ? `${count(Number(total), "bug")} ` : "bugs "}we planted to test it`;
+  if (total === "0") return "no bug could be planted in its function, so we can't tell whether it can fail";
+  return total ? `caught 0 of ${count(Number(total), "planted bug")}` : "caught none of the planted bugs";
 }
 
 /** Rejections by integrations/github/ship.ts before it opened a PR. */
@@ -356,7 +397,7 @@ function statusOf(run: Run | undefined): Status {
   return { kind: "stopped early", why: ending ? "stopped by hand with Ctrl+C" : "the log ends without a reason" };
 }
 
-// --- Sections --------------------------------------------------------------
+// --- Context ---------------------------------------------------------------
 
 type Context = ReportInput & {
   night: Night;
@@ -380,7 +421,6 @@ const reviewOf = (c: Pick<ReportInput, "ships" | "reviews">, p: Property) => {
   const number = issueNumber(issueUrl(c, p));
   return number === undefined ? undefined : c.reviews?.[number];
 };
-const reviewWords = (c: Context, p: Property) => reviewOf(c, p)?.status ?? "awaiting review";
 
 function sortBugs(input: ReportInput): Context["bugs"] {
   const flagged = withOutcome(input, "bug");
@@ -402,6 +442,18 @@ function findHoles(props: Property[]): Hole[] {
 }
 const binWords = (bin: string) => `"${plain(bin.replace(/[-_]+/g, " "))}"`;
 
+function context(input: ReportInput): Context {
+  const night = readNight(input.events, input.target.name);
+  return {
+    ...input, night, status: statusOf(night.runs.at(-1)), holes: findHoles(input.props), inputs: inputsTried(input.props), bugs: sortBugs(input),
+  };
+}
+
+/** Time the pipeline was running: the sum of its runs. */
+const unattended = ({ runs }: Night) => runs.reduce((sum, run) => sum + ms(run[run.length - 1].at) - ms(run[0].at), 0);
+
+// --- Header, headline and the numbers --------------------------------------
+
 function header({ target, night, status }: Context): string {
   const { start, end } = night;
   return [
@@ -420,7 +472,7 @@ const MAX_FUNCTIONS = 4; // named in the headline
 function perFunction(bugs: Property[]): string {
   const named = [...byFunction(bugs)]
     .sort(([, a], [, b]) => b.length - a.length)
-    .map(([target, rules]) => `\`${target.split("::")[1] ?? target}\`${rules.length > 1 ? ` ×${rules.length}` : ""}`);
+    .map(([target, rules]) => `${shortName(target)}${rules.length > 1 ? ` ×${rules.length}` : ""}`);
   const others = named.length - MAX_FUNCTIONS;
   return [...named.slice(0, MAX_FUNCTIONS), ...(others > 0 ? [count(others, "other function")] : [])].join(", ");
 }
@@ -453,59 +505,166 @@ function headlineWithoutBugs(c: Context): string {
   return "All quiet: nothing broke tonight.";
 }
 
-function atAGlance(c: Context): string {
-  const { props, night } = c;
-  const checked = new Set(props.filter((p) => attacksOf(p).length > 0).map((p) => p.target)).size;
-  const found = night.runs.flat().findLast(({ event }) => event === "functions_found")?.functions;
-  const shipped = withOutcome(c, "shipped");
-  const { flagged, confirmed, dismissed, awaiting } = c.bugs;
-  const notVerified = props.filter((p) => outcomeOf(p) in NOT_VERIFIED).length;
-  const inProgress = props.length - shipped.length - flagged.length - notVerified;
-  const planted = plantedIn(shipped);
-  const unplanted = shipped.length - planted.rules;
-  const plantedRow = planted.percent
-    ? [`${num(planted.killed)} of ${num(planted.total)}`, `${planted.percent}, over ${count(planted.rules, "shipped rule")}${unplanted > 0 ? `; ${MISSING} for ${unplanted}` : ""}`]
-    : [shipped.length === 0 ? "none" : MISSING, shipped.length === 0 ? "no rule was shipped" : ""];
+/** One number of "In one minute": a line in Markdown, a big figure with a label in HTML. */
+type Figure = { value: string; label: string; line: string };
 
-  const { start } = night;
-  const old = start ? props.filter((p) => p.history.every((entry) => ms(entry.at) < ms(start))).length : 0;
+/** The numbers a reader wants first, all from the same data as the sections below. */
+function figures(c: Context): Figure[] {
+  const shipped = withOutcome(c, "shipped").length;
+  const passed = passedVacuity(c.props);
+  const rate = plantedIn(passed);
+  const { flagged, confirmed } = c.bugs;
+  const known = c.knownBugs ?? [];
+  const found = known.filter((bug) => foundBy(c, bug).length > 0).length;
+  const inputs = c.inputs.text === MISSING ? undefined : c.inputs.text;
+  const hours = c.night.start ? duration(unattended(c.night)) : undefined;
+  const noRate = passed.length === 0 ? "none, no rule passed the vacuity check" : MISSING;
   return [
-    table(
-      ["", "Count", "Details"],
-      [
-        ["Functions checked", num(checked), Array.isArray(found) ? `of ${num(found.length)} found` : ""],
-        ["Rules written", num(props.length), ""],
-        ["Shipped as tests", num(shipped.length), prRange(c, shipped)],
-        ["Planted bugs caught", ...plantedRow],
-        ["Bugs flagged", num(flagged.length), flagged.length > 0 ? `${num(confirmed.length)} confirmed · ${num(dismissed.length)} not a bug · ${num(awaiting.length)} awaiting review` : ""],
-        ["Couldn't verify", num(notVerified), notVerified > 0 ? "details below" : ""],
-        ...(inProgress > 0 ? [["Still in progress", num(inProgress), ""]] : []),
-        ["Inputs tried", c.inputs.text, ""],
-      ],
-    ),
-    ...(old > 0 ? ["", `${count(old, "rule")} did not change in this run; the results are from an earlier one.`] : []),
-  ].join("\n");
+    { value: num(c.props.length), label: c.props.length === 1 ? "rule written" : "rules written", line: `${count(c.props.length, "rule")} written` },
+    { value: num(shipped), label: `${shipped === 1 ? "test" : "tests"} merged (gate passed)`, line: `${num(shipped)} ${shipped === 1 ? "test" : "tests"} merged (gate passed)` },
+    rate.percent
+      ? { value: rate.percent, label: `planted bugs caught (${num(rate.killed)} of ${num(rate.total)})`, line: caughtText(rate) }
+      : { value: "—", label: "planted bugs caught", line: `planted bugs caught: ${noRate}` },
+    {
+      value: num(confirmed.length),
+      label: `confirmed ${confirmed.length === 1 ? "bug" : "bugs"} (of ${num(flagged.length)} flagged)`,
+      line: flagged.length === 0 ? "no bugs flagged" : `${num(confirmed.length)} of ${count(flagged.length, "flagged bug")} confirmed`,
+    },
+    ...(known.length > 0 ? [{ value: `${num(found)} of ${num(known.length)}`, label: "known bugs found", line: `${num(found)} of ${count(known.length, "known bug")} found` }] : []),
+    { value: inputs ?? "—", label: "inputs tried", line: inputs ? `${inputs} ${c.inputs.total === 1 ? "input" : "inputs"} tried` : `inputs tried: ${MISSING}` },
+    { value: hours ?? "—", label: "unattended", line: hours ? `${hours} unattended` : `hours unattended: ${MISSING}` },
+  ];
 }
 
-/** "PR #21–#25", or "PR #15–#60 (40 of them)" when other PRs lie between. Each is linked in the vouch table. */
-function prRange(c: Context, shipped: Property[]): string {
-  const numbers = [...new Set(shipped.map((p) => Number(/\/pull\/(\d+)$/.exec(prUrl(c, p) ?? "")?.[1])).filter((n) => n > 0))].sort((a, b) => a - b);
-  const unknown = shipped.length - shipped.filter((p) => /\/pull\/\d+$/.test(prUrl(c, p) ?? "")).length;
-  const [low, high] = [numbers[0], numbers.at(-1)];
-  let range = "";
-  if (numbers.length === 1) range = prLink(c, shipped.find((p) => prUrl(c, p)?.endsWith(`/pull/${low}`))!) ?? `PR #${low}`;
-  else if (high !== undefined) range = `PR #${low}–#${high}${high - low + 1 > numbers.length ? ` (${num(numbers.length)} of them)` : ""}`;
-  return [range, ...(unknown > 0 ? [`PR ${MISSING} for ${unknown}`] : [])].filter(Boolean).join("; ");
+function inOneMinute(c: Context): string {
+  return ["> **In one minute**", ">", `> ${headline(c)}`, ">", ...figures(c).map(({ line }) => `> - ${line}`)].join("\n");
 }
 
-function failingInput(p: Property, verdict: BugVerdict | undefined): string {
-  const input = verdict?.failing_input ?? p.counterexample?.input;
-  if (!input) return `Smallest failing input: ${MISSING}`;
-  const lines = Object.entries(input).map(([name, value]) => {
-    const text = (JSON.stringify(value) ?? String(value)).replaceAll("`", "'");
-    return `${name} = ${text.length > MAX_VALUE ? `${text.slice(0, MAX_VALUE)}... (shortened)` : text}`;
+// --- What each agent did ------------------------------------------------------
+
+const AGENTS = [
+  ["Scout", "Ranks the target's functions by Sonar measures and git churn"],
+  ["Spec Writer", "Writes rules (properties) from each function's code and docstring"],
+  ["Prover", "Tries to break each rule with Hypothesis, and proves it with CrossHair where it can"],
+  ["Triage", "Decides whether a broken rule is a real bug or a bad rule"],
+  ["Vacuity", "Plants bugs with mutmut to check that each rule can fail"],
+  ["Shipper", "Turns rules into pytest PRs and real bugs into issues"],
+  ["Reporter", "Writes this report from the saved state and the logs"],
+] as const;
+
+type AgentRow = { agent: string; did: string; output: string };
+
+/** Numbers only. A part whose number is not in the data is left out; a row with none left shows "—". */
+function agentRows(c: Context): AgentRow[] {
+  const { props } = c;
+  const parts = (...items: (string | false | undefined)[]) => items.filter((item): item is string => Boolean(item));
+  const picked = new Set(props.map((p) => p.target)).size;
+
+  // The pipeline logs the ranked functions as "functions_found", or, on a resume, with its "skip".
+  const scoutEvent = c.night.runs.flat().findLast(({ stage, functions }) => stage === "Scout" && Array.isArray(functions));
+  const found = (scoutEvent?.functions as unknown[] | undefined)?.filter((name): name is string => typeof name === "string");
+  const scout = parts(
+    props.length > 0 ? `${count(picked, "function")} picked${found ? ` (of ${num(found.length)} found)` : ""}` : found && `${count(found.length, "function")} found`,
+    found && found.length > 0 && `top: ${found.slice(0, 3).map(shortName).join(", ")}`,
+  ).join(", ");
+
+  const { start } = c.night;
+  const reused = start ? props.filter((p) => p.history.length > 0 && ms(p.history[0].at) < ms(start)).length : 0;
+  const spec = props.length > 0 ? `${count(props.length, "rule")} for ${count(picked, "function")}${reused > 0 ? ` (${num(reused)} reused from earlier runs)` : ""}` : "";
+
+  const rounds = props.flatMap(attacksOf);
+  const deeper = props.flatMap((p) => p.history).filter(({ state, note }) => state.toUpperCase() === "ATTACKING" && DEEPER.test(note)).length;
+  const finals = props.map((p) => attacksOf(p).at(-1)).filter((attack) => attack !== undefined);
+  const final = (state: string) => num(finals.filter((attack) => attack.state === state).length);
+  const proven = finals.filter(isProven).length;
+  const prover = rounds.length === 0 ? "" : parts(
+    `${count(rounds.length, "round")} (${num(deeper)} deeper)${c.inputs.text === MISSING ? "" : `, ${c.inputs.text} inputs tried`}`,
+    `${final("HELD")} held · ${final("BROKEN")} broken · ${final("INCONCLUSIVE")} inconclusive`,
+    proven > 0 && `${num(proven)} proven by CrossHair`,
+  ).join("; ");
+
+  const rewritten = props.reduce((sum, p) => sum + p.history.filter(({ note }) => note.startsWith("rewritten by triage")).length, 0);
+  const broke = rounds.some(({ state }) => state === "BROKEN") || c.bugs.flagged.length > 0;
+  let triage = "";
+  if (broke) triage = `${count(c.bugs.flagged.length, "real bug")} · ${count(rewritten, "bad rule")} (rewritten) · ${num(withOutcome(c, "unsure").length)} unsure`;
+  else if (rounds.length > 0) triage = "no rule broke, so there was nothing to decide";
+
+  const passed = passedVacuity(props);
+  const vacuous = withOutcome(c, "vacuous").length;
+  const flaky = withOutcome(c, "flaky").length;
+  const checked = passed.length + vacuous + flaky;
+  const rate = plantedIn(passed);
+  const vacuity = checked === 0 ? "" : [
+    `${count(checked, "rule")} checked: ${num(passed.length)} passed · ${num(vacuous)} vacuous (thrown away)${flaky > 0 ? ` · ${num(flaky)} flaky` : ""}`,
+    ...(rate.percent ? [caughtText(rate)] : []),
+  ].join("; ");
+
+  const prs = props.filter((p) => prUrl(c, p)).length;
+  const issues = c.bugs.flagged.filter((p) => issueUrl(c, p)).length;
+  const shipper = prs + issues === 0 ? "" : [
+    `${count(prs, "test PR")} opened · ${num(withOutcome(c, "shipped").length)} merged (gate passed) · ${num(withOutcome(c, "gate").length)} gate failed`,
+    `${count(issues, "issue")} filed`,
+  ].join("; ");
+
+  const outputs: Record<string, string> = {
+    Scout: scout, "Spec Writer": spec, Prover: prover, Triage: triage, Vacuity: vacuity, Shipper: shipper, Reporter: "this report",
+  };
+  return AGENTS.map(([agent, did]) => ({ agent, did, output: outputs[agent] || "—" }));
+}
+
+// --- Sections ----------------------------------------------------------------
+// Each section is built once as blocks, then written as Markdown (buildReport) or as HTML (buildHtml).
+// Text in blocks is Markdown of the few kinds this file writes: `code`, **bold**, [links](https://...) and plain()'s escapes.
+
+type Pill = "confirmed" | "awaiting review" | "dismissed";
+type ListItem = string | { text: string; sub: string[] };
+type Block =
+  | { kind: "p"; text: string }
+  | { kind: "list"; items: ListItem[]; pill?: Pill }
+  | { kind: "table"; head: string[]; rows: string[][] }
+  | { kind: "code"; lines: string[] }
+  | { kind: "details"; summary: string; blocks: Block[] }
+  | { kind: "card"; title: string; pill: Pill; fields: [label: string, value: string | Block][] };
+type Section = { title: string; blocks: Block[] };
+
+const para = (text: string): Block => ({ kind: "p", text });
+
+/** "`f`", "all `f`", or "`f`, `g`, `h` and 2 more": the functions of a group of rules. */
+function functionsOf(rules: Property[]): string {
+  const names = [...byFunction(rules).keys()].map(shortName);
+  if (names.length === 1) return rules.length > 1 ? `all ${names[0]}` : names[0];
+  return names.length > 3 ? `${names.slice(0, 3).join(", ")} and ${num(names.length - 3)} more` : names.join(", ");
+}
+
+/** A known bug on `file.py::name` is found by a bug on that function or on a method of that class; on `file.py`, by any bug in the file. */
+const covers = (known: string, target: string) =>
+  known.includes("::") ? target === known || target.startsWith(`${known}.`) : target.startsWith(`${known}::`);
+const foundBy = (c: Context, known: KnownBug) => c.bugs.open.filter((p) => covers(known.function, p.target));
+
+function knownBugs(c: Context, known: KnownBug[]): Block[] {
+  const rows = known.map((bug) => {
+    const found = foundBy(c, bug);
+    const where = bug.function.includes("::") ? functionName(bug.function) : `\`${plain(bug.function)}\``;
+    return [cell(bug.description), where, found.length > 0 ? `found: ${found.map((p) => issueLink(c, p)).join(", ")}` : "missed"];
   });
-  return ["Smallest failing input:", "", "```text", ...lines, "```"].join("\n");
+  const found = known.filter((bug) => foundBy(c, bug).length > 0).length;
+  return [
+    para(`Found ${num(found)} of ${count(known.length, "known bug")} without being shown them.`),
+    { kind: "table", head: ["Known bug", "Function", "Result"], rows },
+    para("A known bug counts as found when a bug was flagged on its function and not dismissed after review."),
+  ];
+}
+
+/** `name=value, name=value` on one line, or one per line in a code block when that line would be too long. */
+function failingInput(p: Property, verdict: BugVerdict | undefined): string | Block {
+  const input = verdict?.failing_input ?? p.counterexample?.input;
+  if (!input) return MISSING;
+  const pairs = Object.entries(input).map(([name, value]) => {
+    const text = (JSON.stringify(value) ?? String(value)).replaceAll("`", "'");
+    return `${name}=${text.length > MAX_VALUE ? `${text.slice(0, MAX_VALUE)}... (shortened)` : text}`;
+  });
+  const line = pairs.join(", ");
+  return line.length > MAX_INPUT_LINE ? { kind: "code", lines: pairs } : `\`${line}\``;
 }
 
 /** Triage's explanation, which is also in the note if the verdict file is gone. */
@@ -514,58 +673,47 @@ function explanationOf(p: Property, verdict: BugVerdict | undefined): string {
   return plain(verdict?.explanation ?? note);
 }
 
-/** The first whole sentences of Triage's explanation. */
-function whyItMatters(p: Property, verdict: BugVerdict | undefined): string {
-  return sentences(explanationOf(p, verdict)) || MISSING;
+// A sentence that only says what the function promises, without what it does instead.
+const ONLY_PROMISE = /\b(?:promises?|documents?|docstring says|is supposed to|should)\b/i;
+const WHAT_INSTEAD = /\b(?:but|instead|yet|however|although)\b/i;
+
+/** The first one or two sentences of Triage's explanation that say what goes wrong, skipping one that only restates the promise. */
+function whatGoesWrong(p: Property, verdict: BugVerdict | undefined): string {
+  const all = sentencesOf(explanationOf(p, verdict));
+  const skip = all.length > 1 && ONLY_PROMISE.test(all[0]) && !WHAT_INSTEAD.test(all[0]) ? 1 : 0;
+  return sentences(all.slice(skip).join(""), MAX_WRONG, 2) || MISSING;
 }
 
-/** One heading per function, each of its bugs under it. Bugs a review dismissed are only listed at the end. */
-function bugsFound(c: Context): string {
-  const rule = (p: Property) => {
+/** One card per bug, with the bugs of a function together. Bugs a review dismissed are only listed at the end. */
+function bugsFound(c: Context): Block[] {
+  const cards = [...byFunction(c.bugs.open).values()].flat().map((p): Block => {
     const verdict = c.verdicts[p.id];
-    return [
-      `**Rule it breaks:** ${plain(p.claim)}`,
-      "",
-      failingInput(p, verdict),
-      "",
-      `**Why it matters:** ${whyItMatters(p, verdict)}`,
-      "",
-      `**Report:** ${issueLink(c, p)} · ${reviewWords(c, p)}`,
-    ].join("\n");
-  };
-  const groups = [...byFunction(c.bugs.open)].map(([target, rules]) => [`### ${functionName(target)}`, ...rules.map(rule)].join("\n\n"));
+    return {
+      kind: "card",
+      title: functionName(p.target),
+      pill: reviewOf(c, p)?.status === "confirmed" ? "confirmed" : "awaiting review",
+      fields: [
+        ["Rule", plain(p.claim)],
+        ["Failing input", failingInput(p, verdict)],
+        ["What goes wrong", whatGoesWrong(p, verdict)],
+        ["Issue", issueLink(c, p)],
+      ],
+    };
+  });
   const { dismissed } = c.bugs;
   const reasonOf = (p: Property) => {
     const review = reviewOf(c, p);
     return review?.status === "not a bug" ? plain(review.reason) : MISSING;
   };
   return [
-    ...(groups.length > 0 ? groups : ["None."]),
+    ...(cards.length > 0 ? cards : [para("None.")]),
     ...(dismissed.length > 0
-      ? [`**Dismissed after review (${dismissed.length})**\n\n${dismissed.map((p) => `- ${functionName(p.target)}, "${plain(p.claim)}": ${reasonOf(p)}`).join("\n")}`]
+      ? [
+        para(`**Dismissed after review (${dismissed.length})**`),
+        { kind: "list" as const, pill: "dismissed" as const, items: dismissed.map((p) => `${functionName(p.target)}, "${plain(p.claim)}": ${reasonOf(p)}`) },
+      ]
       : []),
-  ].join("\n\n");
-}
-
-/** A known bug on `file.py::name` is found by a bug on that function or on a method of that class; on `file.py`, by any bug in the file. */
-const covers = (known: string, target: string) =>
-  known.includes("::") ? target === known || target.startsWith(`${known}.`) : target.startsWith(`${known}::`);
-const foundBy = (c: Context, known: KnownBug) => c.bugs.open.filter((p) => covers(known.function, p.target));
-
-function knownBugs(c: Context, known: KnownBug[]): string {
-  const rows = known.map((bug) => {
-    const found = foundBy(c, bug);
-    const where = bug.function.includes("::") ? functionName(bug.function) : `\`${plain(bug.function)}\``;
-    return [plain(bug.description), where, found.length > 0 ? `found: ${found.map((p) => issueLink(c, p)).join(", ")}` : "missed"];
-  });
-  const found = known.filter((bug) => foundBy(c, bug).length > 0).length;
-  return [
-    `Found ${num(found)} of ${count(known.length, "known bug")} without being shown them.`,
-    "",
-    table(["Known bug", "Function", "Result"], rows),
-    "",
-    "A known bug counts as found when a bug was flagged on its function and not dismissed after review.",
-  ].join("\n");
+  ];
 }
 
 function evidence(p: Property): string {
@@ -573,7 +721,7 @@ function evidence(p: Property): string {
   if (!attack) return MISSING;
   const planted = plantedOf(p);
   const caught = planted ? ` · caught ${num(planted.killed)} of ${count(planted.total, "planted bug")}` : "";
-  if (attack.state === "HELD" && /^proven\b.*CrossHair/i.test(attack.note)) return `proven (CrossHair, every path checked)${caught}`;
+  if (isProven(attack)) return `proven (CrossHair, every path checked)${caught}`;
   const tried = attack.inputs === undefined ? `no counterexample; number of inputs ${MISSING}` : `no counterexample in ${num(attack.inputs)} inputs`;
   return `${attack.state === "INCONCLUSIVE" ? `${tried}, but the round was inconclusive` : tried}${caught}`;
 }
@@ -587,28 +735,49 @@ function pullRequest(c: Context, p: Property): string {
   return `${pr}, ${ship?.gate ? gates[ship.gate.status] : noted}`;
 }
 
-function vouchedFor(c: Context): string {
-  const rows = c.props.filter(isVouchedFor).map((p) => [functionName(p.target), plain(p.claim), evidence(p), pullRequest(c, p)]);
-  return rows.length > 0 ? table(["Function", "Rule", "Evidence", "Pull request"], rows) : "Nothing yet.";
+/** "PR #21–#25", or "PR #15–#60 (40 of them)" when other PRs lie between; a single PR is linked. */
+function prRange(c: Context, rules: Property[]): string {
+  const numbers = [...new Set(rules.map((p) => Number(/\/pull\/(\d+)$/.exec(prUrl(c, p) ?? "")?.[1])).filter((n) => n > 0))].sort((a, b) => a - b);
+  const [low, high] = [numbers[0], numbers.at(-1)];
+  if (numbers.length === 1) return prLink(c, rules.find((p) => prUrl(c, p)?.endsWith(`/pull/${low}`))!) ?? `PR #${low}`;
+  if (high === undefined) return "";
+  return `PR #${low}–#${high}${high - low + 1 > numbers.length ? ` (${num(numbers.length)} of them)` : ""}`;
 }
 
-function coverageHoles({ holes, props, binsFirst = false }: Context): string {
-  if (holes.length === 0) {
-    const unmeasured = props.filter((p) => Object.keys(p.bins_hit ?? {}).length === 0).length;
-    if (unmeasured === props.length) return `Input coverage: ${MISSING}.`;
-    if (unmeasured > 0) return `None found, but input coverage is ${MISSING} for ${unmeasured} of ${count(props.length, "rule")}.`;
-    return "None: every kind of input we named was tried at least once.";
-  }
-  const byFunction = new Map<string, Set<string>>();
-  for (const { property, bin } of holes) {
-    byFunction.set(property.target, (byFunction.get(property.target) ?? new Set()).add(binWords(bin)));
-  }
-  const lines = [...byFunction].map(([target, bins]) => `- ${functionName(target)}: never tried ${[...bins].join(", ")}`);
-  const passed = holes.every(({ property }) => attacksOf(property).at(-1)?.state === "HELD");
-  const untested = passed
-    ? "The rules passed, but never on these kinds of input, so treat those cases as untested."
-    : "The rules were never tried on these kinds of input, so treat those cases as untested.";
-  return [...lines, "", binsFirst ? "Tomorrow night the Prover aims at these first." : untested].join("\n");
+function testsOf(c: Context, rules: Property[]): string {
+  const without = rules.filter((p) => !/\/pull\/\d+$/.test(prUrl(c, p) ?? "")).length;
+  return [prRange(c, rules), without > 0 ? `${num(without)} PR not opened yet` : ""].filter(Boolean).join("; ");
+}
+
+/** One row per function, then every rule in a closed details block. */
+function vouchedFor(c: Context): Block[] {
+  const vouched = c.props.filter(isVouchedFor);
+  if (vouched.length === 0) return [para("Nothing yet.")];
+  const rows = [...byFunction(vouched)].map(([target, rules]) => {
+    const proven = rules.filter((p) => isProven(attacksOf(p).at(-1))).length;
+    const planted = plantedIn(rules);
+    return [
+      functionName(target),
+      `${num(rules.length)}${proven > 0 ? ` (${num(proven)} proven)` : ""}`,
+      inputsTried(rules).text,
+      planted.percent ? `${num(planted.killed)} of ${num(planted.total)} (${planted.percent})` : MISSING,
+      testsOf(c, rules),
+    ];
+  });
+  const detail = vouched.map((p) => [functionName(p.target), plain(p.claim), evidence(p), pullRequest(c, p)]);
+  return [
+    { kind: "table", head: ["Function", "Rules", "Inputs tried", "Planted bugs caught", "Tests"], rows },
+    { kind: "details", summary: `All ${count(vouched.length, "rule")}, one per line`, blocks: [{ kind: "table", head: ["Function", "Rule", "Evidence", "Pull request"], rows: detail }] },
+  ];
+}
+
+function thrownAway(c: Context): Block[] {
+  const vacuous = withOutcome(c, "vacuous");
+  if (vacuous.length === 0) return [para("None.")];
+  return [
+    { kind: "list", items: vacuous.map((p) => `${functionName(p.target)}, "${plain(p.claim)}": ${caughtNone(p)}`) },
+    para("A rule that can't fail proves nothing, so it isn't shipped."),
+  ];
 }
 
 const STOPPED: Record<string, string> = {
@@ -617,6 +786,7 @@ const STOPPED: Record<string, string> = {
   BROKEN: "after the rule broke, before Triage looked at why",
 };
 
+/** Why one rule could not be verified, with its own numbers. */
 function whyNotVerified(c: Context, p: Property): string {
   const note = lastNote(p);
   const pr = prLink(c, p);
@@ -626,15 +796,13 @@ function whyNotVerified(c: Context, p: Property): string {
       return `${attack ? inconclusiveInWords(attack) : MISSING}${pr ? ` (${pullRequest(c, p)})` : ""}`;
     }
     case "vacuous":
-      return vacuousInWords(p);
+      return caughtNone(p);
     case "flaky": {
       const [, failed, reruns] = /failed (\d+) of (\d+) reruns/.exec(note) ?? [];
       return `its test failed ${failed ? `${failed} of ${reruns}` : "some"} reruns although the code had not changed`;
     }
-    case "gate": {
-      const noted = note.replace(/^sonar gate failed: /, "").replace(/; PR closed: .*$/, "").split("; ");
-      return `${gateInWords(shipOf(c, p)?.gate?.failedConditions ?? noted)} (${pr ?? `PR ${MISSING}`}, closed)`;
-    }
+    case "gate":
+      return `${gateInWords(gateConditions(c, p))} (${pr ?? `PR ${MISSING}`}, closed)`;
     case "unsure":
       return plain(note.slice("UNSURE:".length)) || MISSING;
     case "rewriteLimit":
@@ -648,22 +816,73 @@ function whyNotVerified(c: Context, p: Property): string {
   }
 }
 
-function notVerified(c: Context): string {
-  if (c.props.length === 0) return "No rules were written, so there was nothing to verify.";
-  const open = c.props.filter((p) => outcomeOf(p) !== "bug" && !isVouchedFor(p));
-  const group = (label: string, rules: Property[]) =>
-    rules.length > 0
-      ? [`**${label} (${rules.length})**\n\n${rules.map((p) => `- ${functionName(p.target)}, "${plain(p.claim)}": ${whyNotVerified(c, p)}`).join("\n")}`]
-      : [];
-  const groups = [
-    ...Object.entries(NOT_VERIFIED).flatMap(([outcome, label]) => group(label, open.filter((p) => outcomeOf(p) === outcome))),
-    ...group("Not finished", open.filter((p) => !(outcomeOf(p) in NOT_VERIFIED))),
-  ];
+const gateConditions = (c: Context, p: Property) =>
+  shipOf(c, p)?.gate?.failedConditions ?? lastNote(p).replace(/^sonar gate failed: /, "").replace(/; PR closed: .*$/, "").split("; ");
+
+/** The reason a group of rules shares, without the numbers of each. */
+function groupReason(c: Context, p: Property): string {
+  switch (outcomeOf(p)) {
+    case "inconclusive": {
+      const note = attacksOf(p).at(-1)?.note ?? "";
+      const missing = missingPackage(note);
+      return missing ? `the '${missing}' package isn't installed in the test environment` : inconclusiveReason(note);
+    }
+    case "flaky":
+      return "its test gave different results on reruns of unchanged code";
+    case "gate": {
+      const words = gateInWords(gateConditions(c, p));
+      return words.startsWith("Sonar") ? words : `Sonar's quality gate failed: ${words}`;
+    }
+    case "unsure":
+      return "Triage couldn't tell whether the code or the rule is wrong";
+    case "rewriteLimit":
+      return "the rule was still wrong after Triage's rewrites";
+    default:
+      return whyNotVerified(c, p);
+  }
+}
+
+const ORDER: Outcome[] = ["inconclusive", "flaky", "gate", "unsure", "rewriteLimit", "otherRejected", "held", "unfinished"];
+
+/** One plain-English line per reason, then every rule in a closed details block. */
+function notVerified(c: Context): Block[] {
+  if (c.props.length === 0) return [para("No rules were written, so there was nothing to verify.")];
+  const open = c.props
+    .filter((p) => !isVouchedFor(p) && !["bug", "vacuous"].includes(outcomeOf(p)))
+    .sort((a, b) => ORDER.indexOf(outcomeOf(a)) - ORDER.indexOf(outcomeOf(b)));
   const rewritten = c.props.filter((p) => p.rewrites > 0).length;
+  const note = rewritten > 0 ? [para(`Rules Triage rewrote because the rule itself was wrong: ${rewritten} (each is counted by how it ended).`)] : [];
+  if (open.length === 0) return [para("Nothing: every rule we wrote got a clear answer."), ...note];
+  const groups = new Map<string, Property[]>();
+  for (const p of open) groups.set(groupReason(c, p), [...(groups.get(groupReason(c, p)) ?? []), p]);
   return [
-    ...(groups.length > 0 ? groups : ["Nothing: every rule we wrote got a clear answer."]),
-    ...(rewritten > 0 ? [`Rules Triage rewrote because the rule itself was wrong: ${rewritten} (each is counted by how it ended).`] : []),
-  ].join("\n\n");
+    { kind: "list", items: [...groups].map(([reason, rules]) => `${capital(reason)} (${count(rules.length, "rule")}, ${functionsOf(rules)})`) },
+    {
+      kind: "details",
+      summary: `All ${count(open.length, "rule")}, one per line`,
+      blocks: [{ kind: "list", items: open.map((p) => `${functionName(p.target)}, "${plain(p.claim)}": ${whyNotVerified(c, p)}`) }],
+    },
+    ...note,
+  ];
+}
+
+function coverageHoles({ holes, props, binsFirst = false }: Context): Block[] {
+  if (holes.length === 0) {
+    const unmeasured = props.filter((p) => Object.keys(p.bins_hit ?? {}).length === 0).length;
+    if (unmeasured === props.length) return [para(`Input coverage: ${MISSING}.`)];
+    if (unmeasured > 0) return [para(`None found, but input coverage is ${MISSING} for ${unmeasured} of ${count(props.length, "rule")}.`)];
+    return [para("None: every kind of input we named was tried at least once.")];
+  }
+  const bins = new Map<string, Set<string>>();
+  for (const { property, bin } of holes) bins.set(property.target, (bins.get(property.target) ?? new Set()).add(binWords(bin)));
+  const passed = holes.every(({ property }) => attacksOf(property).at(-1)?.state === "HELD");
+  const untested = passed
+    ? "The rules passed, but never on these kinds of input, so treat those cases as untested."
+    : "The rules were never tried on these kinds of input, so treat those cases as untested.";
+  return [
+    { kind: "list", items: [...bins].map(([target, names]) => `${functionName(target)}: never tried ${[...names].join(", ")}`) },
+    para(binsFirst ? "Tomorrow night the Prover aims at these first." : untested),
+  ];
 }
 
 function resumePoint(event: RunEvent): string {
@@ -696,9 +915,9 @@ function planLimitPauses({ runs }: Night): string[] {
   );
 }
 
-/** Extra prover rounds in the time that was left, from the notes deeperRound() in orchestrator/src/budget.ts writes. */
+/** Extra prover rounds in the time that was left. */
 const deeperRounds = ({ runs }: Night) =>
-  runs.flat().filter(({ event, state, note }) => event === "state_change" && state === "ATTACKING" && /^deeper round \d+:/.test(String(note))).length;
+  runs.flat().filter(({ event, state, note }) => event === "state_change" && state === "ATTACKING" && DEEPER.test(String(note))).length;
 
 /** The stages whose Tirion calls the pipeline logs as "ai_call" events (orchestrator/src/tirion.ts onAiCall). */
 const AI_STAGES = [
@@ -721,7 +940,7 @@ function aiUse({ ships, props, night }: Context): string[] {
     return { name, calls: own.length, unpriced: own.length - priced.length, cost: priced.reduce((sum, { cost_usd }) => sum + Number(cost_usd), 0) };
   });
   const used = ships.filter((ship) => ids.has(ship.property) && ship.sessionIds.length > 0 && (!start || ms(ship.at) >= ms(start)));
-  if (stages.length === 0 && used.length === 0) return [`- **AI calls:** ${MISSING}`, `- **Estimated AI cost:** ${MISSING}`];
+  if (stages.length === 0 && used.length === 0) return [`**AI calls:** ${MISSING}`, `**Estimated AI cost:** ${MISSING}`];
 
   const priced = used.filter((ship) => ship.costUsd !== undefined);
   const shipper = { name: "Shipper", calls: used.reduce((sum, ship) => sum + ship.sessionIds.length, 0), cost: priced.reduce((sum, ship) => sum + (ship.costUsd ?? 0), 0) };
@@ -741,49 +960,28 @@ function aiUse({ ships, props, night }: Context): string[] {
     ? MISSING
     : `${costs.map(({ name, cost: usd }) => `${dollars(usd)} for ${by(name)}`).join(", ")}${costs.length > 1 ? `, ${dollars(total)} in all` : ""} (covered by the plan, billed $0)${gaps.map((gap) => `; ${gap}`).join("")}`;
   return [
-    `- **AI calls:** ${calls.join(", ")}${missing.length > 0 ? `; ${missing.join(" and ")} ${MISSING}` : ""}`,
-    `- **Estimated AI cost:** ${cost}`,
+    `**AI calls:** ${calls.join(", ")}${missing.length > 0 ? `; ${missing.join(" and ")} ${MISSING}` : ""}`,
+    `**Estimated AI cost:** ${cost}`,
   ];
 }
 
-/** Time the pipeline was running: the sum of its runs. */
-const unattended = ({ runs }: Night) => runs.reduce((sum, run) => sum + ms(run[run.length - 1].at) - ms(run[0].at), 0);
-
-function shiftLog(c: Context): string {
+function shiftLog(c: Context): Block[] {
   const { runs, start } = c.night;
-  const worked = unattended(c.night);
-  const list = (label: string, items: string[], none: string) =>
-    items.length > 0 ? [`- **${label}:** ${items.length}`, ...items.map((item) => `  - ${item}`)] : [`- **${label}:** ${none}`];
+  const list = (label: string, items: string[], none: string): ListItem[] =>
+    items.length > 0 ? [{ text: `**${label}:** ${items.length}`, sub: items }] : [`**${label}:** ${none}`];
   const all = restarts(c.night);
   const byHand = all.filter((line) => line.startsWith("stopped with Ctrl+C"));
-  return [
-    `- **Hours unattended:** ${start ? `${duration(worked)} (time the pipeline was running, in ${count(runs.length, "run")})` : MISSING}`,
-    ...list("Crashes recovered", all.filter((line) => !byHand.includes(line)), start ? "0" : MISSING),
-    ...(byHand.length > 0 ? list("Restarts after Ctrl+C", byHand, "0") : []),
-    `- **Deeper rounds:** ${start ? num(deeperRounds(c.night)) : MISSING}`,
-    ...aiUse(c),
-    ...list("Plan-limit pauses", planLimitPauses(c.night), start ? "0" : MISSING),
-  ].join("\n");
-}
-
-/** The numbers a judge wants first, all from the same data as the sections below. */
-function inOneMinute(c: Context): string {
-  const shipped = withOutcome(c, "shipped");
-  const planted = plantedIn(shipped);
-  const { flagged, confirmed } = c.bugs;
-  const known = c.knownBugs ?? [];
-  const lines = [
-    `${count(c.props.length, "rule")} written`,
-    `${num(shipped.length)} ${shipped.length === 1 ? "test" : "tests"} merged (gate passed)`,
-    planted.percent
-      ? `${num(planted.killed)} of ${count(planted.total, "planted bug")} caught (${planted.percent})`
-      : `planted bugs caught: ${shipped.length === 0 ? "none, no rule was shipped" : MISSING}`,
-    `${num(confirmed.length)} of ${count(flagged.length, "flagged bug")} confirmed`,
-    ...(known.length > 0 ? [`${num(known.filter((bug) => foundBy(c, bug).length > 0).length)} of ${count(known.length, "known bug")} found`] : []),
-    c.inputs.text === MISSING ? `inputs tried: ${MISSING}` : `${c.inputs.text} ${c.inputs.total === 1 ? "input" : "inputs"} tried`,
-    c.night.start ? `${duration(unattended(c.night))} unattended` : `hours unattended: ${MISSING}`,
-  ];
-  return ["> **In one minute**", ">", ...lines.map((line) => `> - ${line}`)].join("\n");
+  return [{
+    kind: "list",
+    items: [
+      `**Hours unattended:** ${start ? `${duration(unattended(c.night))} (time the pipeline was running, in ${count(runs.length, "run")})` : MISSING}`,
+      ...list("Crashes recovered", all.filter((line) => !byHand.includes(line)), start ? "0" : MISSING),
+      ...(byHand.length > 0 ? list("Restarts after Ctrl+C", byHand, "0") : []),
+      `**Deeper rounds:** ${start ? num(deeperRounds(c.night)) : MISSING}`,
+      ...aiUse(c),
+      ...list("Plan-limit pauses", planLimitPauses(c.night), start ? "0" : MISSING),
+    ],
+  }];
 }
 
 function closing(c: Context): string {
@@ -797,24 +995,200 @@ function closing(c: Context): string {
   return done.length > 0 ? `☕ While you slept: ${done.join(", ")}. Good morning.` : "☕ Good morning.";
 }
 
+/** Every section after "In one minute", in order. */
+function sections(c: Context): Section[] {
+  const agents = agentRows(c);
+  return [
+    { title: "What each agent did", blocks: [{ kind: "table", head: ["Agent", "What it did", "Output"], rows: agents.map(({ agent, did, output }) => [agent, did, output]) }] },
+    ...(c.knownBugs?.length ? [{ title: "Known bugs (benchmark)", blocks: knownBugs(c, c.knownBugs) }] : []),
+    { title: "Bugs found", blocks: bugsFound(c) },
+    { title: "What we can now vouch for", blocks: vouchedFor(c) },
+    { title: "Rules we threw away", blocks: thrownAway(c) },
+    { title: "What we couldn't verify", blocks: notVerified(c) },
+    { title: "Coverage holes", blocks: coverageHoles(c) },
+    { title: "Night shift log", blocks: shiftLog(c) },
+  ];
+}
+
+// --- Markdown ------------------------------------------------------------------
+
+const indent = (text: string) => text.split("\n").map((line) => (line ? `  ${line}` : line)).join("\n");
+
+function blockMd(block: Block): string {
+  switch (block.kind) {
+    case "p":
+      return block.text;
+    case "list":
+      return block.items.map((item) => (typeof item === "string" ? `- ${item}` : [`- ${item.text}`, ...item.sub.map((sub) => `  - ${sub}`)].join("\n"))).join("\n");
+    case "table":
+      return table(block.head, block.rows);
+    case "code":
+      return ["```text", ...block.lines, "```"].join("\n");
+    case "details":
+      return [`<details><summary>${plain(block.summary)}</summary>`, ...block.blocks.map(blockMd), "</details>"].join("\n\n");
+    case "card": {
+      const fields = block.fields.map(([label, value]) => (typeof value === "string" ? `- **${label}:** ${value}` : `- **${label}:**\n\n${indent(blockMd(value))}\n`));
+      return [`### ${block.title} · ${block.pill}`, "", ...fields].join("\n");
+    }
+  }
+}
+
 export function buildReport(input: ReportInput): string {
-  const night = readNight(input.events, input.target.name);
-  const c: Context = {
-    ...input, night, status: statusOf(night.runs.at(-1)), holes: findHoles(input.props), inputs: inputsTried(input.props), bugs: sortBugs(input),
-  };
-  return `${[
-    header(c),
-    inOneMinute(c),
-    headline(c),
-    `## At a glance\n\n${atAGlance(c)}`,
-    `## Bugs found\n\n${bugsFound(c)}`,
-    ...(c.knownBugs?.length ? [`## Known bugs (benchmark)\n\n${knownBugs(c, c.knownBugs)}`] : []),
-    `## What we can now vouch for\n\n${vouchedFor(c)}`,
-    `## Coverage holes\n\n${coverageHoles(c)}`,
-    `## What we couldn't verify, and why\n\n${notVerified(c)}`,
-    `## Night shift log\n\n${shiftLog(c)}`,
-    closing(c),
-  ].join("\n\n")}\n`;
+  const c = context(input);
+  const body = sections(c).map(({ title, blocks }) => [`## ${title}`, ...blocks.map(blockMd)].join("\n\n"));
+  return `${[header(c), inOneMinute(c), ...body, closing(c)].join("\n\n")}\n`;
+}
+
+// --- HTML ----------------------------------------------------------------------
+// One self-contained page: inline CSS, no scripts, fonts or images, and no links but GitHub and SonarCloud ones.
+
+const escapeHtml = (text: string) => text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
+/** Only links to GitHub and SonarCloud become links in the page; any other URL stays text. */
+const isSafeLink = (url: string) => /^https:\/\/(?:github\.com|sonarcloud\.io)\/[^\s"'<>`]*$/.test(url);
+const ESCAPES = ["\\|", "\\<", "]\\("]; // what plain() writes
+
+/** The Markdown of a block's text as HTML. */
+function inlineHtml(text: string): string {
+  let html = "";
+  let i = 0;
+  while (i < text.length) {
+    const rest = text.slice(i);
+    const code = /^`([^`]+)`/.exec(rest);
+    const anchor = /^\[([^\]]*)\]\((https:\/\/[^\s()<>|]+)\)/.exec(rest);
+    const bold = /^\*\*([^*]+)\*\*/.exec(rest);
+    const escaped = ESCAPES.find((escape) => rest.startsWith(escape));
+    let used = 1;
+    if (code) {
+      html += `<code>${escapeHtml(code[1])}</code>`;
+      used = code[0].length;
+    } else if (anchor) {
+      const [all, label, url] = anchor;
+      html += isSafeLink(url) ? `<a href="${escapeHtml(url)}">${inlineHtml(label)}</a>` : `${inlineHtml(label)} (${escapeHtml(url)})`;
+      used = all.length;
+    } else if (bold) {
+      html += `<strong>${inlineHtml(bold[1])}</strong>`;
+      used = bold[0].length;
+    } else if (escaped) {
+      html += escapeHtml(escaped.replace("\\", ""));
+      used = escaped.length;
+    } else {
+      html += escapeHtml(text[i]);
+    }
+    i += used;
+  }
+  return html;
+}
+
+const PILLS: Record<Pill, string> = { confirmed: "ok", "awaiting review": "wait", dismissed: "off" };
+const pillHtml = (pill: Pill) => `<span class="pill ${PILLS[pill]}">${pill}</span>`;
+
+function blockHtml(block: Block): string {
+  switch (block.kind) {
+    case "p":
+      return `<p>${inlineHtml(block.text)}</p>`;
+    case "list": {
+      const items = block.items.map((item) => {
+        const [text, sub] = typeof item === "string" ? [item, []] : [item.text, item.sub];
+        const nested = sub.length > 0 ? `<ul>${sub.map((line) => `<li>${inlineHtml(line)}</li>`).join("")}</ul>` : "";
+        return `<li>${block.pill ? `${pillHtml(block.pill)} ` : ""}${inlineHtml(text)}${nested}</li>`;
+      });
+      return `<ul>${items.join("")}</ul>`;
+    }
+    case "table": {
+      const head = block.head.map((label) => `<th>${inlineHtml(label)}</th>`).join("");
+      const rows = block.rows.map((row) => `<tr>${row.map((value) => `<td>${inlineHtml(value)}</td>`).join("")}</tr>`).join("\n");
+      return `<div class="scroll"><table><thead><tr>${head}</tr></thead><tbody>\n${rows}\n</tbody></table></div>`;
+    }
+    case "code":
+      return `<pre><code>${escapeHtml(block.lines.join("\n"))}</code></pre>`;
+    case "details":
+      return `<details><summary>${escapeHtml(block.summary)}</summary>${block.blocks.map(blockHtml).join("\n")}</details>`;
+    case "card": {
+      const fields = block.fields.map(([label, value]) => `<dt>${escapeHtml(label)}</dt><dd>${typeof value === "string" ? inlineHtml(value) : blockHtml(value)}</dd>`);
+      return `<article class="card"><h3>${inlineHtml(block.title)} ${pillHtml(block.pill)}</h3><dl>${fields.join("")}</dl></article>`;
+    }
+  }
+}
+
+// A calm dark-on-light palette with one accent colour. Readable on a phone, and printed: details blocks print open.
+const CSS = `
+:root{--ink:#1f2328;--muted:#59636e;--line:#d8dee4;--bg:#f6f6f3;--card:#fff;--accent:#1f6f8b}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:62rem;margin:0 auto;padding:1.5rem 1rem 3rem}
+h1{font-size:1.9rem;margin:.1rem 0 .3rem}
+h2{font-size:1.25rem;margin:2.2rem 0 .8rem;padding-bottom:.3rem;border-bottom:2px solid var(--line)}
+h3{font-size:1.05rem;margin:0 0 .6rem}
+a{color:var(--accent)}
+code{font:.9em ui-monospace,SFMono-Regular,Consolas,monospace;background:#eef1f3;padding:.05em .3em;border-radius:4px;overflow-wrap:anywhere}
+pre{background:#eef1f3;padding:.7rem;border-radius:6px;overflow-x:auto;margin:0}
+pre code{background:none;padding:0}
+.kicker{margin:0;color:var(--accent);font-weight:600;letter-spacing:.05em;text-transform:uppercase;font-size:.8rem}
+.meta{color:var(--muted);margin:0}
+.summary{background:var(--card);border:1px solid var(--line);border-top:4px solid var(--accent);border-radius:10px;padding:1rem 1.2rem;margin-top:1.2rem}
+.summary h2{border:0;margin:0 0 .3rem;padding:0;font-size:.9rem;color:var(--muted);text-transform:uppercase;letter-spacing:.05em}
+.headline{font-size:1.1rem;margin:.2rem 0 1rem}
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(9rem,1fr));gap:.9rem}
+.fig b{display:block;font-size:1.9rem;line-height:1.15;color:var(--accent)}
+.fig span{color:var(--muted);font-size:.88rem}
+.pipeline{list-style:none;padding:0;margin:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(9rem,1fr));gap:.7rem}
+.pipeline li{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:.6rem .7rem;position:relative;font-size:.85rem}
+.pipeline b{display:block;color:var(--accent);font-size:.95rem}
+@media (min-width:64rem){.pipeline{grid-template-columns:repeat(7,1fr)}.pipeline li:not(:last-child)::after{content:"→";position:absolute;right:-.62rem;top:.5rem;color:var(--muted)}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:1rem 1.2rem;margin:0 0 .9rem}
+.card dl{display:grid;grid-template-columns:max-content 1fr;gap:.35rem 1rem;margin:0}
+.card dt{color:var(--muted);font-weight:600}
+.card dd{margin:0;min-width:0}
+@media (max-width:36rem){.card dl{grid-template-columns:1fr}.card dd{margin-bottom:.4rem}}
+.pill{display:inline-block;font-size:.75rem;font-weight:600;padding:.1rem .55rem;border-radius:999px;vertical-align:middle}
+.pill.ok{background:#dafbe1;color:#116329}
+.pill.wait{background:#fff1c2;color:#7d4e00}
+.pill.off{background:#eaeef2;color:#424a53}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;background:var(--card);font-size:.92rem}
+th,td{border:1px solid var(--line);padding:.4rem .6rem;text-align:left;vertical-align:top}
+th{background:#f0f2f4}
+details{margin:.8rem 0}
+summary{cursor:pointer;color:var(--accent);font-weight:600}
+ul{padding-left:1.3rem}
+li{margin:.2rem 0}
+footer{margin-top:2.5rem;color:var(--muted)}
+@media print{body{background:#fff;font-size:11pt}main{max-width:none;padding:0}.summary,.card,.pipeline li,tr{break-inside:avoid}details::details-content{content-visibility:visible;display:block}a{color:inherit}}
+`;
+
+/** The report as one self-contained HTML page, from the same data and sections as buildReport. */
+export function buildHtml(input: ReportInput): string {
+  const c = context(input);
+  const { start, end } = c.night;
+  const date = start ? stamp(new Date(start)).slice(0, 10) : `date ${MISSING}`;
+  const repo = isSafeLink(c.target.repo) ? `<a href="${escapeHtml(c.target.repo)}">${escapeHtml(c.target.repo.replace(/^https:\/\//, ""))}</a>` : escapeHtml(c.target.repo);
+  const meta = [
+    `Target ${repo}`,
+    escapeHtml(start && end ? `${when(start)} → ${when(end)} (${duration(ms(end) - ms(start))})` : `run ${MISSING}`),
+    escapeHtml(`${c.status.kind}${c.status.why ? ` (${c.status.why})` : ""}`),
+  ];
+  const [agents, ...rest] = sections(c);
+  const figs = figures(c).map(({ value, label }) => `<div class="fig"><b>${escapeHtml(value)}</b><span>${escapeHtml(label)}</span></div>`);
+  const steps = agentRows(c).map(({ agent, output }) => `<li><b>${escapeHtml(agent)}</b>${inlineHtml(output)}</li>`);
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${escapeHtml(`Night Prover · Morning report · ${date} · ${c.target.name}`)}</title>
+<style>${CSS}</style>
+</head>
+<body>
+<main>
+<header><p class="kicker">Night Prover · Morning report</p><h1>${escapeHtml(date)}</h1><p class="meta">${meta.join(" · ")}</p></header>
+<section class="summary"><h2>In one minute</h2><p class="headline">${inlineHtml(headline(c))}</p><div class="figs">${figs.join("")}</div></section>
+<section><h2>${escapeHtml(agents.title)}</h2><ol class="pipeline">${steps.join("")}</ol></section>
+${rest.map(({ title, blocks }) => `<section><h2>${escapeHtml(title)}</h2>\n${blocks.map(blockHtml).join("\n")}\n</section>`).join("\n")}
+<footer><p>${inlineHtml(closing(c))}</p></footer>
+</main>
+</body>
+</html>
+`;
 }
 
 // --- Files -----------------------------------------------------------------
@@ -907,8 +1281,11 @@ export function readReviews(repo: string, numbers: number[], gh: GhCall = runGh)
   return reviews;
 }
 
-/** Writes the report of the target's latest night and returns its path. Paths are relative to `root`, the repo root. */
-export async function writeReport(yamlPath: string, root = ".", gh: GhCall = runGh): Promise<string> {
+/**
+ * Everything the report of the target's latest night is built from, read from the files. Paths are relative to `root`,
+ * the repo root. The report CLI and the pipeline's Reporter stage both use it, so their reports are the same.
+ */
+export async function reportInput(yamlPath: string, root = ".", gh: GhCall = runGh): Promise<ReportInput> {
   const { repo, knownBugs } = parseTargetYaml(readFileSync(inside(join(root, "targets"), resolve(root, yamlPath)), "utf8"));
   const name = basename(yamlPath).replace(/\.ya?ml$/, "");
   const runsDir = join(root, "runs");
@@ -924,17 +1301,28 @@ export async function writeReport(yamlPath: string, root = ".", gh: GhCall = run
   const ships = readShips(join(root, ".np-work", "ship"));
   const bugIssues = withOutcome({ props }, "bug").map((p) => issueNumber(issueUrl({ ships }, p))).filter((n) => n !== undefined);
   const reviews = readReviews(repo, [...new Set(bugIssues)], gh);
-  const report = buildReport({ target: { name, repo }, props, events, ships, verdicts: readVerdicts(root, props), binsFirst: false, reviews, knownBugs });
-  const path = join(root, "reports", `${stamp(new Date(events[0].at)).slice(0, 10)}-${name}.md`);
-  mkdirSync(join(root, "reports"), { recursive: true });
-  writeFileSync(path, report);
-  return path;
+  return { target: { name, repo }, props, events, ships, verdicts: readVerdicts(root, props), binsFirst: false, reviews, knownBugs };
 }
 
+/** Writes the report of the target's latest night, and with `html` also its HTML page; returns the Markdown file's path. */
+export async function writeReport(yamlPath: string, root = ".", gh: GhCall = runGh, { html = false }: { html?: boolean } = {}): Promise<string> {
+  const input = await reportInput(yamlPath, root, gh);
+  const base = join(root, "reports", `${stamp(new Date(input.events[0].at)).slice(0, 10)}-${input.target.name}`);
+  mkdirSync(join(root, "reports"), { recursive: true });
+  writeFileSync(`${base}.md`, buildReport(input));
+  if (html) writeFileSync(`${base}.html`, buildHtml(input));
+  return `${base}.md`;
+}
+
+const USAGE = "Usage: npx tsx integrations/report/report.ts targets/<name>.yaml [--html]";
+
 async function main(): Promise<void> {
-  const yamlPath = process.argv[2];
-  if (!yamlPath) throw new Error("Usage: npx tsx integrations/report/report.ts targets/<name>.yaml");
-  console.log(`Wrote ${await writeReport(yamlPath)}`);
+  const args = process.argv.slice(2);
+  const html = args.includes("--html");
+  const paths = args.filter((arg) => arg !== "--html");
+  if (paths.length !== 1 || paths[0].startsWith("-")) throw new Error(USAGE);
+  const path = await writeReport(paths[0], ".", runGh, { html });
+  console.log(`Wrote ${path}${html ? ` and ${path.replace(/\.md$/, ".html")}` : ""}`);
 }
 
 if (/[\\/]report\.ts$/.test(process.argv[1] ?? "")) {

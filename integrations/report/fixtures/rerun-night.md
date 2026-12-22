@@ -7,26 +7,26 @@
 
 > **In one minute**
 >
+> **All quiet: nothing broke tonight.**
+>
 > - 2 rules written
 > - 2 tests merged (gate passed)
 > - 8 of 8 planted bugs caught (100%)
-> - 0 of 0 flagged bugs confirmed
+> - no bugs flagged
 > - 16,000 inputs tried
 > - 5h 6m unattended
 
-**All quiet: nothing broke tonight.**
+## What each agent did
 
-## At a glance
-
-|  | Count | Details |
+| Agent | What it did | Output |
 | --- | --- | --- |
-| Functions checked | 2 | of 2 found |
-| Rules written | 2 |  |
-| Shipped as tests | 2 | PR #41–#42 |
-| Planted bugs caught | 8 of 8 | 100%, over 2 shipped rules |
-| Bugs flagged | 0 |  |
-| Couldn't verify | 0 |  |
-| Inputs tried | 16,000 |  |
+| Scout | Ranks the target's functions by Sonar measures and git churn | 2 functions picked (of 2 found), top: `total`, `vat` |
+| Spec Writer | Writes rules (properties) from each function's code and docstring | 2 rules for 2 functions |
+| Prover | Tries to break each rule with Hypothesis, and proves it with CrossHair where it can | 4 rounds (2 deeper), 16,000 inputs tried; 2 held · 0 broken · 0 inconclusive |
+| Triage | Decides whether a broken rule is a real bug or a bad rule | no rule broke, so there was nothing to decide |
+| Vacuity | Plants bugs with mutmut to check that each rule can fail | 2 rules checked: 2 passed · 0 vacuous (thrown away); 8 of 8 planted bugs caught (100%) |
+| Shipper | Turns rules into pytest PRs and real bugs into issues | 2 test PRs opened · 2 merged (gate passed) · 0 gate failed; 0 issues filed |
+| Reporter | Writes this report from the saved state and the logs | this report |
 
 ## Bugs found
 
@@ -34,18 +34,31 @@ None.
 
 ## What we can now vouch for
 
+| Function | Rules | Inputs tried | Planted bugs caught | Tests |
+| --- | --- | --- | --- | --- |
+| `total` (shop/cart.py) | 1 | 8,000 | 4 of 4 (100%) | [PR #41](https://github.com/example/demo-shop/pull/41) |
+| `vat` (shop/tax.py) | 1 | 8,000 | 4 of 4 (100%) | [PR #42](https://github.com/example/demo-shop/pull/42) |
+
+<details><summary>All 2 rules, one per line</summary>
+
 | Function | Rule | Evidence | Pull request |
 | --- | --- | --- | --- |
 | `total` (shop/cart.py) | The cart total is never negative | no counterexample in 6,000 inputs · caught 4 of 4 planted bugs | [PR #41](https://github.com/example/demo-shop/pull/41), gate passed |
 | `vat` (shop/tax.py) | VAT is never negative | no counterexample in 6,000 inputs · caught 4 of 4 planted bugs | [PR #42](https://github.com/example/demo-shop/pull/42), gate passed |
 
+</details>
+
+## Rules we threw away
+
+None.
+
+## What we couldn't verify
+
+Nothing: every rule we wrote got a clear answer.
+
 ## Coverage holes
 
 None: every kind of input we named was tried at least once.
-
-## What we couldn't verify, and why
-
-Nothing: every rule we wrote got a clear answer.
 
 ## Night shift log
 

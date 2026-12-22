@@ -5,26 +5,28 @@ import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFi
 import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { stamp } from "../../orchestrator/src/log/log.js";
-import { badNight } from "./fixtures/bad-night.js";
+import { reporter } from "../../orchestrator/src/stages/reporter.js";
 import { parseTargetYaml } from "../sonar/scout.js";
+import { badNight } from "./fixtures/bad-night.js";
 import { at, event, issueUrl, prUrl, runEnd, runStart, TARGET } from "./fixtures/build.js";
 import { busyNight } from "./fixtures/busy-night.js";
 import { quietNight } from "./fixtures/quiet-night.js";
 import { rerunNight } from "./fixtures/rerun-night.js";
 import { writeNight } from "./fixtures/write-night.js";
-import { buildReport, ghPath, latestEvents, readReviews, type ReportInput, reviewFromIssue, writeReport } from "./report.js";
+import { buildHtml, buildReport, ghPath, latestEvents, readReviews, type ReportInput, reviewFromIssue, writeReport } from "./report.js";
 
 process.env.TZ = "Asia/Kolkata"; // the same as in fixtures/render.ts
 
 const SECTIONS = [
-  "At a glance", "Bugs found", "What we can now vouch for", "Coverage holes", "What we couldn't verify, and why", "Night shift log",
+  "What each agent did", "Bugs found", "What we can now vouch for", "Rules we threw away", "What we couldn't verify", "Coverage holes", "Night shift log",
 ];
-// These rows are not outcomes; every other row of the table is, and each rule has exactly one.
-const NOT_OUTCOMES = ["Functions checked", "Rules written", "Planted bugs caught", "Inputs tried"];
+const FIXTURES = { "bad-night": badNight, "busy-night": busyNight, "quiet-night": quietNight, "rerun-night": rerunNight };
 
-/** The headline, without the bold marks if all of it is bold. */
-const headline = (md: string) => /^\*\*.+$/m.exec(md)?.[0].replace(/^\*\*(.+)\*\*$/, "$1");
+/** The headline at the top of "In one minute", without the bold marks if all of it is bold. */
+const headline = (md: string) => /^> \*\*In one minute\*\*\n>\n> (.+)$/m.exec(md)?.[1].replace(/^\*\*(.+)\*\*$/, "$1");
 const time = (minute: number) => stamp(new Date(at(minute))).slice(0, 16);
+/** The numbers of "In one minute", one per line. */
+const minute = (md: string) => [...md.matchAll(/^> - (.+)$/gm)].map((match) => match[1]);
 
 function section(md: string, title: string): string {
   const start = md.indexOf(`## ${title}\n`);
@@ -33,100 +35,112 @@ function section(md: string, title: string): string {
   return md.slice(start, end < 0 ? undefined : end);
 }
 
-function glance(md: string): Map<string, string> {
-  const rows = section(md, "At a glance").split("\n").filter((line) => line.startsWith("| ")).slice(2);
-  return new Map(rows.map((line) => line.split(" | ")).map(([label, value]) => [label.slice(2), value]));
-}
-
+/** The Output cell of an agent's row. */
+const agent = (md: string, name: string) =>
+  section(md, "What each agent did").split("\n").find((line) => line.startsWith(`| ${name} | `))?.split(" | ")[2].replace(/ \|$/, "");
+/** A row of the per-function vouch table, above the details block. */
+const vouchRow = (md: string, fn: string) =>
+  section(md, "What we can now vouch for").split("<details>")[0].split("\n").find((line) => line.startsWith(`| ${fn} | `));
 const lastLine = (md: string) => md.trimEnd().split("\n").at(-1);
-/** The Details cell of a row of "At a glance". */
-const details = (md: string, label: string) =>
-  section(md, "At a glance").split("\n").find((line) => line.startsWith(`| ${label} | `))?.split(" | ")[2].replace(/ \|$/, "").replace(/^\|$/, "");
+const matches = (text: string, pattern: RegExp) => text.match(pattern)?.length ?? 0;
+const inDetails = (text: string) => text.split("<details>")[1] ?? "";
 
-function checkNight(input: ReportInput, expected: Record<string, string>): string {
+function checkNight(input: ReportInput): string {
   const before = JSON.stringify(input);
   const md = buildReport(input);
   assert.equal(buildReport(input), md);
   assert.equal(JSON.stringify(input), before, "the input was changed");
 
   assert.ok(md.startsWith(`# Night Prover · Morning report · ${time(0).slice(0, 10)}\n`));
-  const sections = input.knownBugs?.length ? [...SECTIONS.slice(0, 2), "Known bugs (benchmark)", ...SECTIONS.slice(2)] : SECTIONS;
+  const sections = input.knownBugs?.length ? [SECTIONS[0], "Known bugs (benchmark)", ...SECTIONS.slice(1)] : SECTIONS;
   assert.deepEqual([...md.matchAll(/^## (.+)$/gm)].map((match) => match[1]), sections);
+  assert.ok(md.indexOf("> **In one minute**") < md.indexOf("## What each agent did"));
 
-  const rows = glance(md);
-  assert.deepEqual(Object.fromEntries(rows), expected);
-  const outcomes = [...rows].filter(([label]) => !NOT_OUTCOMES.includes(label));
-  assert.equal(outcomes.reduce((sum, [, value]) => sum + Number(value), 0), input.props.length);
-  assert.equal(rows.get("Rules written"), String(input.props.length));
+  // Every rule is explained once: as a bug (also when a review dismissed it), vouched for, thrown away, or not verified.
+  const bugs = section(md, "Bugs found");
+  const flagged = matches(bugs, /^### /gm) + matches(bugs, /^- `/gm);
+  const vouched = matches(inDetails(section(md, "What we can now vouch for")), /^\| `/gm);
+  const thrown = matches(section(md, "Rules we threw away"), /^- `/gm);
+  const open = matches(inDetails(section(md, "What we couldn't verify")), /^- `/gm);
+  assert.equal(flagged + vouched + thrown + open, input.props.length);
+  const flaggedLine = flagged === 0 ? "no bugs flagged" : `of ${flagged} flagged bug${flagged === 1 ? "" : "s"} confirmed`;
+  assert.ok(minute(md).some((line) => line.endsWith(flaggedLine)), flaggedLine);
 
-  // Every rule is explained once: as a bug (also when a review dismissed it), as vouched for, or as not verified.
-  const body = (title: string, pattern: RegExp) => section(md, title).match(pattern)?.length ?? 0;
-  const bugs = body("Bugs found", /^\*\*Rule it breaks:\*\* /gm) + body("Bugs found", /^- /gm);
-  const vouched = Math.max(0, body("What we can now vouch for", /^\| /gm) - 2);
-  const open = body("What we couldn't verify, and why", /^- /gm);
-  assert.equal(bugs + vouched + open, input.props.length);
-  assert.equal(String(bugs), rows.get("Bugs flagged"));
+  // Outside the details blocks, no table cell is longer than about 120 characters (links count as their label).
+  const closed = md.replace(/<details>[\s\S]*?<\/details>/g, "");
+  for (const line of closed.split("\n").filter((row) => row.startsWith("| "))) {
+    for (const cell of line.split(" | ")) assert.ok(cell.replace(/\]\(https:[^)]+\)/g, "]").length <= 125, cell);
+  }
   return md;
 }
 
-const BUSY_ROWS = {
-  "Functions checked": "9",
-  "Rules written": "15",
-  "Shipped as tests": "5",
-  "Planted bugs caught": "85 of 90",
-  "Bugs flagged": "2",
-  "Couldn't verify": "7",
-  "Still in progress": "1",
-  "Inputs tried": "21,173", // all rounds, also those before a rewrite
-};
-
-test("busy night: the bug leads, every outcome is counted once, and the resume is logged", () => {
-  const md = checkNight(busyNight, BUSY_ROWS);
+test("busy night: every outcome is counted once, agents, bug cards and the per-function vouch table", () => {
+  const md = checkNight(busyNight);
   assert.equal(headline(md), "**1 confirmed bug tonight:** `apply_discount`, plus 1 more awaiting review.");
   assert.match(md, /\*\*Duration:\*\* 5h 10m\n- \*\*Status:\*\* finished\n\n> \*\*In one minute\*\*\n/);
-  assert.ok(md.includes([
-    "> **In one minute**", ">", "> - 15 rules written", "> - 5 tests merged (gate passed)", "> - 85 of 90 planted bugs caught (94%)",
-    "> - 1 of 2 flagged bugs confirmed", "> - 1 of 2 known bugs found", "> - 21,173 inputs tried", "> - 5h 8m unattended",
-  ].join("\n")));
-  assert.equal(details(md, "Shipped as tests"), "PR #21–#25");
-  assert.equal(details(md, "Planted bugs caught"), "94%, over 5 shipped rules");
-  assert.equal(details(md, "Bugs flagged"), "1 confirmed · 0 not a bug · 1 awaiting review");
-  assert.equal(details(md, "Functions checked"), "of 11 found");
+  assert.deepEqual(minute(md), [
+    "15 rules written", "5 tests merged (gate passed)", "153 of 162 planted bugs caught (94%)",
+    "1 of 2 flagged bugs confirmed", "1 of 2 known bugs found", "21,173 inputs tried", "5h 8m unattended",
+  ]);
 
-  const bugs = section(md, "Bugs found");
-  assert.ok(bugs.includes("price = 1\npercent = 101"));
-  assert.match(bugs, /Why it matters:\*\* apply_discount promises a price of zero or more, but a discount above 100% gives a negative price\. The last line subtracts without a lower limit\.\n/);
-  assert.ok(bugs.includes(`**Report:** [issue #8](${issueUrl(8)}) · confirmed`));
-  assert.ok(bugs.includes(`**Report:** [issue #9](${issueUrl(9)}) · awaiting review`));
-  assert.deepEqual([...bugs.matchAll(/^### (.+)$/gm)].map((match) => match[1]), ["`apply_discount` (shop/pricing.py)", "`reserve` (shop/stock.py)"]);
+  assert.equal(agent(md, "Scout"), "9 functions picked (of 11 found), top: `total`, `add_item`, `apply_discount`");
+  assert.equal(agent(md, "Spec Writer"), "15 rules for 9 functions");
+  assert.equal(agent(md, "Prover"), "18 rounds (0 deeper), 21,173 inputs tried; 9 held · 4 broken · 2 inconclusive; 1 proven by CrossHair");
+  assert.equal(agent(md, "Triage"), "2 real bugs · 3 bad rules (rewritten) · 1 unsure");
+  assert.equal(agent(md, "Vacuity"), "11 rules checked: 9 passed · 1 vacuous (thrown away) · 1 flaky; 153 of 162 planted bugs caught (94%)");
+  assert.equal(agent(md, "Shipper"), "7 test PRs opened · 5 merged (gate passed) · 1 gate failed; 2 issues filed");
+  assert.equal(agent(md, "Reporter"), "this report");
 
   const known = section(md, "Known bugs (benchmark)");
   assert.ok(known.includes("Found 1 of 2 known bugs without being shown them."));
   assert.ok(known.includes(`| a discount above 100% gives a negative price | \`apply_discount\` (shop/pricing.py) | found: [issue #8](${issueUrl(8)}) |`));
   assert.ok(known.includes("| a retry sends the mail twice | `shop/mail.py` | missed |"));
 
+  const bugs = section(md, "Bugs found");
+  assert.ok(bugs.includes([
+    "### `apply_discount` (shop/pricing.py) · confirmed", "",
+    "- **Rule:** A discounted price is never below zero",
+    "- **Failing input:** `price=1, percent=101`",
+    "- **What goes wrong:** apply_discount promises a price of zero or more, but a discount above 100% gives a negative price. The last line subtracts without a lower limit.",
+    `- **Issue:** [issue #8](${issueUrl(8)})`,
+  ].join("\n")));
+  assert.ok(bugs.includes("### `reserve` (shop/stock.py) · awaiting review"));
+
   const vouched = section(md, "What we can now vouch for");
-  assert.equal(vouched.match(/proven/g)?.length, 1);
-  assert.ok(vouched.includes("| proven (CrossHair, every path checked) · caught 17 of 18 planted bugs |"));
+  assert.equal(vouchRow(md, "`slugify` (shop/text.py)"), "| `slugify` (shop/text.py) | 2 (1 proven) | 4,000 | 34 of 36 (94%) | PR #24–#25 |");
+  assert.equal(vouchRow(md, "`vat` (shop/tax.py)"), "| `vat` (shop/tax.py) | 1 | 2,000 | 17 of 18 (94%) | 1 PR not opened yet |");
+  assert.ok(vouched.includes("<details><summary>All 6 rules, one per line</summary>"));
+  assert.equal(matches(vouched, /proven \(CrossHair/g), 1);
   assert.ok(vouched.includes(`no counterexample in 4,000 inputs · caught 17 of 18 planted bugs | [PR #23](${prUrl(23)}), gate passed`));
   assert.ok(vouched.includes("PR not opened: Tirion failed; it is tried again on the next run"));
 
-  assert.match(section(md, "Coverage holes"), /`slugify` \(shop\/text\.py\): never tried "non latin letters"\n\nThe rules passed, but never on these kinds of input, so treat those cases as untested\.\n$/);
-  assert.ok(!md.includes("Tomorrow night"));
+  assert.equal(section(md, "Rules we threw away"), [
+    "## Rules we threw away", "",
+    "- `release` (shop/stock.py), \"Releasing stock never makes it negative\": caught 0 of 6 planted bugs", "",
+    "A rule that can't fail proves nothing, so it isn't shipped.", "",
+  ].join("\n"));
 
-  const open = section(md, "What we couldn't verify, and why");
-  assert.deepEqual([...open.matchAll(/^\*\*(.+)\*\*$/gm)].map((match) => match[1]), [
-    "Inconclusive (2)", "Vacuous (1)", "Flaky (1)", "Rejected by Sonar gate (1)", "Triage unsure (1)", "Rewrite limit (1)",
+  const open = section(md, "What we couldn't verify");
+  assert.deepEqual(open.split("<details>")[0].split("\n").filter((line) => line.startsWith("- ")), [
+    "- The Prover ran out of time after 300 seconds (1 rule, `vat`)",
+    "- The 'emoji' package isn't installed in the test environment (1 rule, `truncate`)",
+    "- Its test gave different results on reruns of unchanged code (1 rule, `truncate`)",
+    "- Sonar's quality gate failed: test coverage on new code was 61% (Sonar needs 80%) (1 rule, `reserve`)",
+    "- Triage couldn't tell whether the code or the rule is wrong (1 rule, `total`)",
+    "- The rule was still wrong after Triage's rewrites (1 rule, `apply_discount`)",
   ]);
   for (const reason of [
     "ran out of time after 300 seconds; no counterexample in 812 inputs", "no gate result yet",
-    "couldn't run: the target needs the 'emoji' package", "none of the 6 bugs we planted", "failed 2 of 5 reruns",
+    "couldn't run: the target needs the 'emoji' package", "failed 2 of 5 reruns",
     `test coverage on new code was 61% (Sonar needs 80%) ([PR #26](${prUrl(26)}), closed)`,
     "tiny rounding differences", "still broken after 2 rewrites", "the rule itself was wrong: 2 ",
   ]) {
     assert.ok(open.includes(reason), reason);
   }
   for (const raw of ["exit 1", "new_coverage", "ImportError", "mutants"]) assert.ok(!md.includes(raw), raw);
+
+  assert.match(section(md, "Coverage holes"), /`slugify` \(shop\/text\.py\): never tried "non latin letters"\n\nThe rules passed, but never on these kinds of input, so treat those cases as untested\.\n$/);
+  assert.ok(!md.includes("Tomorrow night"));
   assert.equal(lastLine(md), "☕ While you slept: 21,173 inputs tried, 5 rules turned into tests, 2 bugs flagged. Good morning.");
 
   const log = section(md, "Night shift log");
@@ -141,37 +155,26 @@ test("busy night: the bug leads, every outcome is counted once, and the resume i
 });
 
 test("quiet night: nothing broke, and empty sections say so", () => {
-  const md = checkNight(quietNight, {
-    "Functions checked": "3",
-    "Rules written": "4",
-    "Shipped as tests": "4",
-    "Planted bugs caught": "16 of 16",
-    "Bugs flagged": "0",
-    "Couldn't verify": "0",
-    "Inputs tried": "8,000",
-  });
+  const md = checkNight(quietNight);
   assert.equal(lastLine(md), "☕ While you slept: 8,000 inputs tried, 4 rules turned into tests. Good morning.");
   assert.equal(headline(md), "All quiet: nothing broke tonight.");
+  assert.ok(minute(md).includes("16 of 16 planted bugs caught (100%)"));
+  assert.equal(agent(md, "Triage"), "no rule broke, so there was nothing to decide");
   assert.ok(section(md, "Bugs found").includes("None."));
+  assert.ok(section(md, "Rules we threw away").includes("None."));
   assert.ok(section(md, "Coverage holes").includes("None: every kind of input"));
   assert.ok(!md.includes("Tomorrow night"));
-  assert.ok(section(md, "What we couldn't verify, and why").includes("Nothing: every rule we wrote got a clear answer."));
+  assert.ok(section(md, "What we couldn't verify").includes("Nothing: every rule we wrote got a clear answer."));
   assert.ok(md.includes("**Crashes recovered:** 0"));
 });
 
 test("bad night: the headline does not call an unfinished run quiet", () => {
-  const md = checkNight(badNight, {
-    "Functions checked": "1",
-    "Rules written": "6",
-    "Shipped as tests": "0",
-    "Planted bugs caught": "none",
-    "Bugs flagged": "0",
-    "Couldn't verify": "0",
-    "Still in progress": "6",
-    "Inputs tried": "4,000",
-  });
+  const md = checkNight(badNight);
   assert.equal(lastLine(md), "☕ While you slept: 4,000 inputs tried. Good morning.");
   assert.equal(headline(md), "Nothing broke, but the work is not finished: 6 of 6 rules still need checking.");
+  assert.ok(minute(md).includes("planted bugs caught: none, no rule passed the vacuity check"));
+  assert.equal(agent(md, "Vacuity"), "—");
+  assert.equal(agent(md, "Shipper"), "—");
   assert.ok(md.includes("**Status:** stopped early (stopped by hand with Ctrl+C)"));
   assert.ok(section(md, "What we can now vouch for").includes("Nothing yet."));
   assert.ok(section(md, "Coverage holes").includes("None found, but input coverage is not recorded for 4 of 6 rules."));
@@ -211,17 +214,31 @@ test("raw errors are put in plain words, and unknown ones are not copied", () =>
     ["REJECTED", `sonar gate failed: new_duplicated_lines_density: 4.27 (fails if > 3); PR closed: ${prUrl(5)}`, "duplicated lines in new code was 4.3% (Sonar allows at most 3%)"],
     ["REJECTED", `sonar gate failed: new_coverage: 79.96 (fails if < 80); PR closed: ${prUrl(5)}`, "was 79.96% (Sonar needs 80%)"],
     ["REJECTED", `sonar gate failed: RAW; PR closed: ${prUrl(5)}`, "Sonar's quality gate failed ([PR #5]"],
-    ["REJECTED", "vacuous: killed 0 of 0 mutants of total", "no way to plant a bug"],
+    ["REJECTED", "vacuous: killed 0 of 0 mutants of total", "no bug could be planted in its function"],
     ["REJECTED", "its pytest test failed: RAW; no PR was opened", "the pytest test written for it failed; no PR was opened"],
     ["REJECTED", "RAW", "unexpected reason, see run.log"],
   ];
   for (const [state, note, words] of cases) {
     const md = reportOn(state, note);
-    assert.ok(section(md, "What we couldn't verify, and why").includes(words), note);
+    const where = note.startsWith("vacuous") ? "Rules we threw away" : "What we couldn't verify";
+    assert.ok(section(md, where).includes(words), note);
     assert.ok(!/RAW|Error:|fails if/.test(md), note);
   }
   const crash = { at: at(400), stage: "Pipeline", event: "crash", message: "", error: "RAW" };
   assert.match(buildReport({ ...quietNight, events: [...quietNight.events, crash].filter(({ event }) => event !== "run_end") }), /crashed \(unexpected error, see run\.log\)/);
+});
+
+test("rules that couldn't be verified for the same reason share one line naming their functions", () => {
+  const [first] = busyNight.props;
+  const missing = (target: string, index: number) => ({
+    ...first, id: `${first.id}-${index}`, target, state: "INCONCLUSIVE", examples_run: 0,
+    history: [{ state: "INCONCLUSIVE", at: at(5), note: "the prover failed twice: ModuleNotFoundError: No module named 'matplotlib'" }],
+  });
+  const props = [missing("p.py::plot_equity_curve", 1), missing("p.py::plot_equity_curve", 2), missing("p.py::plot_equity_curve", 3), missing("p.py::plot_returns", 4)];
+  const open = section(buildReport({ ...busyNight, ships: [], props }), "What we couldn't verify");
+  assert.ok(open.includes("- The 'matplotlib' package isn't installed in the test environment (4 rules, `plot_equity_curve`, `plot_returns`)\n"));
+  const one = section(buildReport({ ...busyNight, ships: [], props: props.slice(0, 3) }), "What we couldn't verify");
+  assert.ok(one.includes("(3 rules, all `plot_equity_curve`)"));
 });
 
 const discountBug = busyNight.props.find((p) => p.issue_url === issueUrl(8))!;
@@ -249,27 +266,28 @@ test("bug headline: only confirmed bugs count, by function, most first, then tho
 test("a bug a review dismissed is listed apart with the reason, and no longer finds a known bug", () => {
   const reason = 'Discounts above 100% are refunds (see "Refunds" in the docs).';
   const input = { ...busyNight, reviews: { 8: { status: "not a bug", reason } } } satisfies ReportInput;
-  const md = checkNight(input, BUSY_ROWS);
+  const md = checkNight(input);
   const bugs = section(md, "Bugs found");
   assert.ok(bugs.endsWith(`**Dismissed after review (1)**\n\n- \`apply_discount\` (shop/pricing.py), "A discounted price is never below zero": ${reason}\n`));
   assert.ok(!bugs.includes("### `apply_discount`"));
-  assert.equal(details(md, "Bugs flagged"), "0 confirmed · 1 not a bug · 1 awaiting review");
   assert.equal(headline(md), "**No confirmed bug yet, 1 awaiting review:** `reserve`.");
   assert.ok(section(md, "Known bugs (benchmark)").includes("Found 0 of 2 known bugs without being shown them."));
   assert.ok(md.includes("> - 0 of 2 flagged bugs confirmed\n> - 0 of 2 known bugs found\n"));
+  assert.ok(buildHtml(input).includes('<span class="pill off">dismissed</span>'));
 });
 
-test("known bugs: a function, a method of a class, or any function of a file", () => {
+test("known bugs: a function, a method of a class, or any function of a file; long descriptions are shortened", () => {
   const props = [bugOn("shop/broker.py::Broker.submit", 1), bugOn("shop/stock.py::reserve", 2)];
   const knownBugs = [
     { function: "shop/broker.py::Broker", description: "by class" },
     { function: "shop/stock.py", description: "by file" },
     { function: "shop/stock.py::reserve", description: "by function" },
-    { function: "shop/stock.py::res", description: "not a prefix" },
+    { function: "shop/stock.py::res", description: `not a prefix ${"x".repeat(200)}` },
   ];
   const known = section(buildReport({ ...busyNight, props, knownBugs, reviews: {} }), "Known bugs (benchmark)");
   assert.ok(known.startsWith("## Known bugs (benchmark)\n\nFound 3 of 4 known bugs without being shown them.\n"));
   assert.deepEqual([...known.matchAll(/^\| (by|not)[^|]*\|[^|]*\| (found|missed)/gm)].map((match) => match[2]), ["found", "found", "found", "missed"]);
+  assert.match(known, /\| not a prefix x+… \|/);
 });
 
 test("known_bugs in the target yaml: read and checked, including the quant-assistant fork's list", () => {
@@ -322,41 +340,87 @@ test("gh path: GH_BIN if absolute, else the first gh in an absolute PATH folder,
   assert.throws(() => ghPath({ PATH: [".", "bin"].join(delimiter) }, exists), /gh was not found/);
 });
 
-test("why it matters: whole sentences up to 300 characters, never stopping inside a quote or parenthesis", () => {
-  const why = (explanation: string) => {
-    const verdicts = { ...busyNight.verdicts, [discountBug.id]: { ...busyNight.verdicts[discountBug.id], explanation } };
-    return /\*\*Why it matters:\*\* (.*)\n/.exec(buildReport({ ...busyNight, verdicts }))?.[1];
-  };
-  const first = 'It promises "a price. Never below zero" for any input (see the docstring. Line 3).';
-  assert.equal(why(`${first} ${"A".repeat(250)}.`), first);
-  assert.equal(why(`${first} Short second one.`), `${first} Short second one.`);
-  assert.equal(why(`The user's total isn't kept. ${"B".repeat(290)}.`), "The user's total isn't kept.");
-  assert.equal(why(`It fails (${"word ".repeat(70)}end) and then more.`), "It fails...");
-  assert.equal(why(`It fails "${"x".repeat(320)}" here.`), "It fails...");
-  assert.equal(why(`It fails, ; : (${"word ".repeat(70)}end) and then more.`), "It fails..."); // trailing , ; : and spaces go
+/** The bug card of the apply_discount bug with another explanation or failing input. */
+function discountCard(change: { explanation?: string; failing_input?: Record<string, unknown> }): string {
+  const verdicts = { ...busyNight.verdicts, [discountBug.id]: { ...busyNight.verdicts[discountBug.id], ...change } };
+  return section(buildReport({ ...busyNight, verdicts }), "Bugs found").split("### `reserve`")[0];
+}
+
+test("what goes wrong: 1 or 2 whole sentences up to 280 characters, never stopping inside a quote or parenthesis", () => {
+  const wrong = (explanation: string) => /\*\*What goes wrong:\*\* (.*)\n/.exec(discountCard({ explanation }))?.[1];
+  const first = 'It returns "a price. Never below zero" for any input (see the docstring. Line 3).';
+  assert.equal(wrong(`${first} ${"A".repeat(250)}.`), first);
+  assert.equal(wrong(`${first} Short second one.`), `${first} Short second one.`);
+  assert.equal(wrong(`${first} Two. Three.`), `${first} Two.`);
+  assert.equal(wrong("apply_discount promises a price of zero or more. It returns -1 for 101%."), "It returns -1 for 101%.");
+  assert.equal(wrong(`The user's total isn't kept. ${"B".repeat(270)}.`), "The user's total isn't kept.");
+  assert.equal(wrong(`It fails (${"word ".repeat(70)}end) and then more.`), "It fails...");
+  assert.equal(wrong(`It fails "${"x".repeat(320)}" here.`), "It fails...");
+  assert.equal(wrong(`It fails, ; : (${"word ".repeat(70)}end) and then more.`), "It fails..."); // trailing , ; : and spaces go
 });
 
-test("shipped PRs as a range: gaps and a single PR", () => {
+test("failing input: one line, or a code block when the line is over 120 characters", () => {
+  assert.ok(discountCard({}).includes("- **Failing input:** `price=1, percent=101`\n"));
+  const long = discountCard({ failing_input: { text: "y".repeat(120), width: 3 } });
+  assert.ok(long.includes(`- **Failing input:**\n\n  \`\`\`text\n  text="${"y".repeat(120)}"\n  width=3\n  \`\`\`\n`));
+});
+
+test("tests as a PR range per function: gaps and a single PR", () => {
+  const vat = quietNight.props.map((p) => ({ ...p, target: "shop/tax.py::vat" }));
   const ranged = (numbers: number[]) => {
     const ships = quietNight.ships.map((ship, index) => ({ ...ship, pr: { number: numbers[index], url: prUrl(numbers[index]) } }));
-    return details(buildReport({ ...quietNight, ships }), "Shipped as tests");
+    return vouchRow(buildReport({ ...quietNight, props: vat, ships }), "`vat` (shop/tax.py)")?.split(" | ")[4];
   };
-  assert.equal(ranged([31, 32, 33, 34]), "PR #31–#34");
-  assert.equal(ranged([41, 31, 32, 40]), "PR #31–#41 (4 of them)");
-  assert.equal(details(buildReport({ ...quietNight, props: quietNight.props.slice(0, 1) }), "Shipped as tests"), `[PR #31](${prUrl(31)})`);
+  assert.equal(ranged([31, 32, 33, 34]), "PR #31–#34 |");
+  assert.equal(ranged([41, 31, 32, 40]), "PR #31–#41 (4 of them) |");
+  assert.equal(vouchRow(buildReport(quietNight), "`total` (shop/cart.py)"), `| \`total\` (shop/cart.py) | 1 | 2,000 | 4 of 4 (100%) | [PR #31](${prUrl(31)}) |`);
 });
 
-test("functions checked: without a functions_found event, no count of those found is claimed", () => {
-  const md = buildReport({ ...quietNight, events: quietNight.events.filter(({ event }) => event !== "functions_found") });
-  assert.equal(details(md, "Functions checked"), "");
-  assert.equal(glance(md).get("Functions checked"), "3");
+test("agents: a number that is not in the data is left out, not guessed", () => {
+  const withoutFound = buildReport({ ...quietNight, events: quietNight.events.filter(({ event }) => event !== "functions_found") });
+  assert.equal(agent(withoutFound, "Scout"), "3 functions picked");
+  assert.equal(agent(buildReport(quietNight), "Scout"), "3 functions picked (of 3 found), top: `total`, `add_item`, `vat`");
+  const skip = event(0.5, "Scout", "skip", "", { functions: ["shop/cart.py::total", "a.py::b"] });
+  const resumed = buildReport({ ...quietNight, events: [...quietNight.events.filter(({ event }) => event !== "functions_found"), skip] });
+  assert.equal(agent(resumed, "Scout"), "3 functions picked (of 2 found), top: `total`, `b`");
+
+  const old = quietNight.props.map((p) => ({ ...p, history: [{ ...p.history[0], at: at(-600) }, ...p.history.slice(1)] }));
+  assert.equal(agent(buildReport({ ...quietNight, props: old }), "Spec Writer"), "4 rules for 3 functions (4 reused from earlier runs)");
+
+  const none = section(buildReport({ target: TARGET, props: [], events: [], ships: [], verdicts: {} }), "What each agent did");
+  assert.ok(!none.includes("not recorded"));
 });
 
 test("the rendered fixtures are up to date (if not, run fixtures/render.ts)", () => {
-  for (const [name, night] of Object.entries({ "bad-night": badNight, "busy-night": busyNight, "quiet-night": quietNight, "rerun-night": rerunNight })) {
-    const saved = readFileSync(new URL(`./fixtures/${name}.md`, import.meta.url), "utf8").replaceAll("\r\n", "\n");
-    assert.equal(saved, buildReport(night), name);
+  for (const [name, night] of Object.entries(FIXTURES)) {
+    const saved = (ext: string) => readFileSync(new URL(`./fixtures/${name}.${ext}`, import.meta.url), "utf8").replaceAll("\r\n", "\n");
+    assert.equal(saved("md"), buildReport(night), name);
+    assert.equal(saved("html"), buildHtml(night), name);
   }
+});
+
+test("HTML: one self-contained page with every section, and no links but GitHub and SonarCloud", () => {
+  for (const [name, night] of Object.entries(FIXTURES)) {
+    const html = buildHtml(night);
+    assert.equal(buildHtml(night), html, name);
+    assert.ok(html.startsWith("<!doctype html>\n"), name);
+    assert.ok(html.includes("<style>") && html.includes('name="viewport"'), name);
+    for (const banned of ["<script", "<link", "@import", "url(", "<img", "@font-face"]) assert.ok(!html.includes(banned), `${name}: ${banned}`);
+    for (const [url] of html.matchAll(/https?:\/\/[^\s"'<>)]+/g)) {
+      assert.match(url, /^https:\/\/(?:github\.com|sonarcloud\.io)\//, `${name}: ${url}`);
+    }
+    assert.ok(!/[A-Za-z]:\\|\/Users\/|\/home\/|sess_/.test(html), `${name}: a local path or session id`);
+    const titles = ["In one minute", ...SECTIONS, ...(night.knownBugs?.length ? ["Known bugs (benchmark)"] : [])];
+    for (const title of titles) assert.ok(html.includes(`<h2>${title}</h2>`), `${name}: ${title}`);
+    assert.equal(matches(html.split('<ol class="pipeline">')[1].split("</ol>")[0], /<li>/g), 7, name);
+  }
+  const html = buildHtml(busyNight);
+  assert.ok(html.includes('<div class="fig"><b>94%</b><span>planted bugs caught (153 of 162)</span></div>'));
+  assert.ok(html.includes('<div class="fig"><b>1 of 2</b><span>known bugs found</span></div>'));
+  assert.ok(html.includes('<span class="pill ok">confirmed</span>'));
+  assert.ok(html.includes('<span class="pill wait">awaiting review</span>'));
+  assert.ok(html.includes("<details><summary>All 6 rules, one per line</summary>"));
+  assert.ok(html.includes(`<a href="${issueUrl(8)}">issue #8</a>`));
 });
 
 test("headline priority: bug, then coverage hole, then unsure, then quiet", () => {
@@ -381,8 +445,8 @@ test("no input at all: nothing is made up", () => {
 test("a count that was never saved is not guessed", () => {
   const [first, ...rest] = quietNight.props;
   const unknown = { ...first, examples_run: undefined, history: first.history.map((entry) => ({ ...entry, note: "" })) };
-  assert.equal(glance(buildReport({ ...quietNight, props: [unknown, ...rest] })).get("Inputs tried"), "at least 6,000");
-  assert.equal(glance(buildReport({ ...quietNight, props: [unknown] })).get("Inputs tried"), "not recorded");
+  assert.ok(minute(buildReport({ ...quietNight, props: [unknown, ...rest] })).includes("at least 6,000 inputs tried"));
+  assert.ok(minute(buildReport({ ...quietNight, props: [unknown] })).includes("inputs tried: not recorded"));
 });
 
 test("runs on other targets and ship records from earlier nights are left out", () => {
@@ -396,9 +460,9 @@ test("runs on other targets and ship records from earlier nights are left out", 
 
 test("without a verdict file or ship records, the property's own notes are used", () => {
   const md = buildReport({ ...busyNight, ships: [], verdicts: {} });
-  assert.match(md, /Why it matters:\*\* reserve promises never to hand out more than is in stock, but it accepts a request one larger than the stock\. The comparison uses <= where it needs <\.\n/);
+  assert.match(md, /What goes wrong:\*\* reserve promises never to hand out more than is in stock, but it accepts a request one larger than the stock\. The comparison uses <= where it needs <\.\n/);
   assert.ok(md.includes(`[PR #21](${prUrl(21)}), gate passed`));
-  assert.ok(md.includes("Smallest failing input: not recorded")); // the second bug has no counterexample saved
+  assert.ok(md.includes("**Failing input:** not recorded")); // the second bug has no counterexample saved
 });
 
 test("night log: plan-limit pauses and deeper rounds are counted from the events", () => {
@@ -463,12 +527,20 @@ test("latest events: runs on other targets do not count", () => {
   assert.deepEqual(latestEvents(other, TARGET.name), []);
 });
 
-test("writeReport: reads a run across midnight from the files and leaves the state as it was", async (t) => {
+/** busyNight written to a folder laid out like the repo root. */
+async function busyRoot(t: { after: (fn: () => void) => void }): Promise<string> {
   const tmp = fileURLToPath(new URL("../../.np-work/tmp/", import.meta.url));
   mkdirSync(tmp, { recursive: true });
   const root = mkdtempSync(join(tmp, "report-test-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   await writeNight(root, busyNight);
+  return root;
+}
+/** gh as it answers for busyNight.reviews: #8 is confirmed. */
+const busyGh = (args: string[]) => JSON.stringify({ state: "OPEN", labels: args[2] === "8" ? [{ name: "confirmed" }] : [], comments: [] });
+
+test("writeReport: reads a run across midnight from the files, writes the HTML too, and leaves the state as it was", async (t) => {
+  const root = await busyRoot(t);
   assert.deepEqual(readdirSync(join(root, "runs")).sort(), ["2026-12-19", "2026-12-20", TARGET.name]);
   appendFileSync(join(root, "runs", "2026-12-20", "events.jsonl"), '{"at":"2026-'); // cut short by a kill
 
@@ -478,26 +550,42 @@ test("writeReport: reads a run across midnight from the files and leaves the sta
   const asked: string[] = [];
   const gh = (args: string[]) => {
     asked.push(`${args[2]} ${args[4]}`);
-    return JSON.stringify({ state: "OPEN", labels: args[2] === "8" ? [{ name: "confirmed" }] : [], comments: [] }); // as busyNight.reviews
+    return busyGh(args);
   };
-  const path = await writeReport(`targets/${TARGET.name}.yaml`, root, gh);
+  const path = await writeReport(`targets/${TARGET.name}.yaml`, root, gh, { html: true });
   assert.equal(path, join(root, "reports", `2026-12-19-${TARGET.name}.md`));
   assert.deepEqual(asked.sort(), ["8 example/demo-shop", "9 example/demo-shop"]);
   assert.equal(readFileSync(path, "utf8"), buildReport(busyNight)); // known_bugs come from the target yaml
+  assert.equal(readFileSync(path.replace(/\.md$/, ".html"), "utf8"), buildHtml(busyNight));
   assert.deepEqual(stateFiles(), before);
 
+  rmSync(path.replace(/\.md$/, ".html"));
   await writeReport(`targets/${TARGET.name}.yaml`, root, () => {
     throw new Error("gh: not logged in");
   });
   assert.equal(readFileSync(path, "utf8"), buildReport({ ...busyNight, reviews: {} }));
+  assert.ok(!existsSync(path.replace(/\.md$/, ".html"))); // only with --html
 
   rmSync(stateDir, { recursive: true });
   await assert.rejects(writeReport(`targets/${TARGET.name}.yaml`, root), /no saved state for demo-shop: .*state\.json does not exist/);
   assert.ok(!existsSync(stateDir));
 });
 
-test("text from the target cannot break the tables or add links", () => {
+test("the pipeline's Reporter stage writes the same report as the CLI", async (t) => {
+  const root = await busyRoot(t);
+  const runDir = join(root, "runs", TARGET.name);
+  const path = await reporter({ yaml: `targets/${TARGET.name}.yaml`, runDir }, root, busyGh);
+  assert.equal(path, join(runDir, "report.md"));
+  const cli = await writeReport(`targets/${TARGET.name}.yaml`, root, busyGh);
+  assert.equal(readFileSync(path, "utf8"), readFileSync(cli, "utf8"));
+  assert.equal(readFileSync(path, "utf8"), buildReport(busyNight));
+});
+
+test("text from the target cannot break the tables or add links, in Markdown or HTML", () => {
   const [first, ...rest] = quietNight.props;
-  const md = buildReport({ ...quietNight, props: [{ ...first, claim: "a | b\n<img src=x> [x](http://evil)" }, ...rest] });
-  assert.ok(md.includes("| a \\| b \\<img src=x> [x]\\(http://evil) |"));
+  const input = { ...quietNight, props: [{ ...first, claim: "a | b\n<img src=x> [x](http://evil)" }, ...rest] };
+  assert.ok(buildReport(input).includes("| a \\| b \\<img src=x> [x]\\(http://evil) |"));
+  const html = buildHtml(input);
+  assert.ok(html.includes("a | b &lt;img src=x&gt; [x](http://evil)"));
+  assert.ok(!html.includes("<img") && !html.includes('href="http://evil'));
 });

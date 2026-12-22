@@ -94,7 +94,9 @@ try {
   // scout: once per run.
   let functions = st.functions;
   if (functions) {
-    logger.event("Scout", "skip", `Skipped: ${functions.length} functions were already found in an earlier run.`);
+    logger.event("Scout", "skip", `Skipped: ${functions.length} functions were already found in an earlier run.`, {
+      functions: functions.map((f) => f.target),
+    });
   } else {
     functions = await st.saveFunctions(await scout(target));
     logger.event("Scout", "functions_found", `Found ${functions.length} functions to check: ${functions.map((f) => f.target).join(", ")}`, {
@@ -163,8 +165,6 @@ try {
     const shipped = await ai("Shipper", () => shipper(p, target, (m) => logger.event("Shipper", "not_settled", m, { property: p.id })));
     if (shipped && shipped !== p) await save(shipped, "Shipper");
   }
-  await reporter(all(), target);
-  logger.event("Reporter", "report_written", `Report written to runs/${name}/report.md`);
 
   const count = (f: (p: Property) => boolean) => all().filter(f).length;
   const shipped = count((p) => p.state === "SHIPPED");
@@ -176,6 +176,14 @@ try {
     total: all().length, shipped, rejected, real_bugs: bugs, waiting, seconds: secs,
   });
   await st.saveRun("finished", deadline);
+
+  // After run_end, so the report sees a finished run; nothing is logged after it, so the report CLI writes the same report.
+  // A failure here does not undo the finished run: it is only printed.
+  try {
+    console.log(`Report written to ${await reporter(target)}`);
+  } catch (e) {
+    console.error(`The report could not be written: ${e instanceof Error ? e.message : String(e)}. Run integrations/report/report.ts to write it.`);
+  }
 } catch (e) {
   const error = e instanceof Error ? e.message : String(e);
   logger.event("Pipeline", "crash", `Run crashed: ${error}. All finished work is saved; run the same command again to resume.`, { error });

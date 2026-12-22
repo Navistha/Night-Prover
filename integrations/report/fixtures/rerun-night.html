@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Night Prover · Morning report · 2026-12-19 · demo-shop</title>
+<style>
+:root{--ink:#1f2328;--muted:#59636e;--line:#d8dee4;--bg:#f6f6f3;--card:#fff;--accent:#1f6f8b}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:62rem;margin:0 auto;padding:1.5rem 1rem 3rem}
+h1{font-size:1.9rem;margin:.1rem 0 .3rem}
+h2{font-size:1.25rem;margin:2.2rem 0 .8rem;padding-bottom:.3rem;border-bottom:2px solid var(--line)}
+h3{font-size:1.05rem;margin:0 0 .6rem}
+a{color:var(--accent)}
+code{font:.9em ui-monospace,SFMono-Regular,Consolas,monospace;background:#eef1f3;padding:.05em .3em;border-radius:4px;overflow-wrap:anywhere}
+pre{background:#eef1f3;padding:.7rem;border-radius:6px;overflow-x:auto;margin:0}
+pre code{background:none;padding:0}
+.kicker{margin:0;color:var(--accent);font-weight:600;letter-spacing:.05em;text-transform:uppercase;font-size:.8rem}
+.meta{color:var(--muted);margin:0}
+.summary{background:var(--card);border:1px solid var(--line);border-top:4px solid var(--accent);border-radius:10px;padding:1rem 1.2rem;margin-top:1.2rem}
+.summary h2{border:0;margin:0 0 .3rem;padding:0;font-size:.9rem;color:var(--muted);text-transform:uppercase;letter-spacing:.05em}
+.headline{font-size:1.1rem;margin:.2rem 0 1rem}
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(9rem,1fr));gap:.9rem}
+.fig b{display:block;font-size:1.9rem;line-height:1.15;color:var(--accent)}
+.fig span{color:var(--muted);font-size:.88rem}
+.pipeline{list-style:none;padding:0;margin:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(9rem,1fr));gap:.7rem}
+.pipeline li{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:.6rem .7rem;position:relative;font-size:.85rem}
+.pipeline b{display:block;color:var(--accent);font-size:.95rem}
+@media (min-width:64rem){.pipeline{grid-template-columns:repeat(7,1fr)}.pipeline li:not(:last-child)::after{content:"→";position:absolute;right:-.62rem;top:.5rem;color:var(--muted)}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:1rem 1.2rem;margin:0 0 .9rem}
+.card dl{display:grid;grid-template-columns:max-content 1fr;gap:.35rem 1rem;margin:0}
+.card dt{color:var(--muted);font-weight:600}
+.card dd{margin:0;min-width:0}
+@media (max-width:36rem){.card dl{grid-template-columns:1fr}.card dd{margin-bottom:.4rem}}
+.pill{display:inline-block;font-size:.75rem;font-weight:600;padding:.1rem .55rem;border-radius:999px;vertical-align:middle}
+.pill.ok{background:#dafbe1;color:#116329}
+.pill.wait{background:#fff1c2;color:#7d4e00}
+.pill.off{background:#eaeef2;color:#424a53}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;background:var(--card);font-size:.92rem}
+th,td{border:1px solid var(--line);padding:.4rem .6rem;text-align:left;vertical-align:top}
+th{background:#f0f2f4}
+details{margin:.8rem 0}
+summary{cursor:pointer;color:var(--accent);font-weight:600}
+ul{padding-left:1.3rem}
+li{margin:.2rem 0}
+footer{margin-top:2.5rem;color:var(--muted)}
+@media print{body{background:#fff;font-size:11pt}main{max-width:none;padding:0}.summary,.card,.pipeline li,tr{break-inside:avoid}details::details-content{content-visibility:visible;display:block}a{color:inherit}}
+</style>
+</head>
+<body>
+<main>
+<header><p class="kicker">Night Prover · Morning report</p><h1>2026-12-19</h1><p class="meta">Target <a href="https://github.com/example/demo-shop">github.com/example/demo-shop</a> · 2026-12-19 23:00 → 2026-12-20 04:15 (5h 15m) · finished</p></header>
+<section class="summary"><h2>In one minute</h2><p class="headline"><strong>All quiet: nothing broke tonight.</strong></p><div class="figs"><div class="fig"><b>2</b><span>rules written</span></div><div class="fig"><b>2</b><span>tests merged (gate passed)</span></div><div class="fig"><b>100%</b><span>planted bugs caught (8 of 8)</span></div><div class="fig"><b>0</b><span>confirmed bugs (of 0 flagged)</span></div><div class="fig"><b>16,000</b><span>inputs tried</span></div><div class="fig"><b>5h 6m</b><span>unattended</span></div></div></section>
+<section><h2>What each agent did</h2><ol class="pipeline"><li><b>Scout</b>2 functions picked (of 2 found), top: <code>total</code>, <code>vat</code></li><li><b>Spec Writer</b>2 rules for 2 functions</li><li><b>Prover</b>4 rounds (2 deeper), 16,000 inputs tried; 2 held · 0 broken · 0 inconclusive</li><li><b>Triage</b>no rule broke, so there was nothing to decide</li><li><b>Vacuity</b>2 rules checked: 2 passed · 0 vacuous (thrown away); 8 of 8 planted bugs caught (100%)</li><li><b>Shipper</b>2 test PRs opened · 2 merged (gate passed) · 0 gate failed; 0 issues filed</li><li><b>Reporter</b>this report</li></ol></section>
+<section><h2>Bugs found</h2>
+<p>None.</p>
+</section>
+<section><h2>What we can now vouch for</h2>
+<div class="scroll"><table><thead><tr><th>Function</th><th>Rules</th><th>Inputs tried</th><th>Planted bugs caught</th><th>Tests</th></tr></thead><tbody>
+<tr><td><code>total</code> (shop/cart.py)</td><td>1</td><td>8,000</td><td>4 of 4 (100%)</td><td><a href="https://github.com/example/demo-shop/pull/41">PR #41</a></td></tr>
+<tr><td><code>vat</code> (shop/tax.py)</td><td>1</td><td>8,000</td><td>4 of 4 (100%)</td><td><a href="https://github.com/example/demo-shop/pull/42">PR #42</a></td></tr>
+</tbody></table></div>
+<details><summary>All 2 rules, one per line</summary><div class="scroll"><table><thead><tr><th>Function</th><th>Rule</th><th>Evidence</th><th>Pull request</th></tr></thead><tbody>
+<tr><td><code>total</code> (shop/cart.py)</td><td>The cart total is never negative</td><td>no counterexample in 6,000 inputs · caught 4 of 4 planted bugs</td><td><a href="https://github.com/example/demo-shop/pull/41">PR #41</a>, gate passed</td></tr>
+<tr><td><code>vat</code> (shop/tax.py)</td><td>VAT is never negative</td><td>no counterexample in 6,000 inputs · caught 4 of 4 planted bugs</td><td><a href="https://github.com/example/demo-shop/pull/42">PR #42</a>, gate passed</td></tr>
+</tbody></table></div></details>
+</section>
+<section><h2>Rules we threw away</h2>
+<p>None.</p>
+</section>
+<section><h2>What we couldn't verify</h2>
+<p>Nothing: every rule we wrote got a clear answer.</p>
+</section>
+<section><h2>Coverage holes</h2>
+<p>None: every kind of input we named was tried at least once.</p>
+</section>
+<section><h2>Night shift log</h2>
+<ul><li><strong>Hours unattended:</strong> 5h 6m (time the pipeline was running, in 2 runs)</li><li><strong>Crashes recovered:</strong> 0</li><li><strong>Deeper rounds:</strong> 2</li><li><strong>AI calls:</strong> 2 by the Shipper; Spec Writer and Triage not recorded</li><li><strong>Estimated AI cost:</strong> $0.50 for the Shipper (covered by the plan, billed $0)</li><li><strong>Plan-limit pauses:</strong> 0</li></ul>
+</section>
+<footer><p>☕ While you slept: 16,000 inputs tried, 2 rules turned into tests. Good morning.</p></footer>
+</main>
+</body>
+</html>

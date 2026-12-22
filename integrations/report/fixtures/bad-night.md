@@ -7,27 +7,26 @@
 
 > **In one minute**
 >
+> **Nothing broke, but the work is not finished: 6 of 6 rules still need checking.**
+>
 > - 6 rules written
 > - 0 tests merged (gate passed)
-> - planted bugs caught: none, no rule was shipped
-> - 0 of 0 flagged bugs confirmed
+> - planted bugs caught: none, no rule passed the vacuity check
+> - no bugs flagged
 > - 4,000 inputs tried
 > - 43m unattended
 
-**Nothing broke, but the work is not finished: 6 of 6 rules still need checking.**
+## What each agent did
 
-## At a glance
-
-|  | Count | Details |
+| Agent | What it did | Output |
 | --- | --- | --- |
-| Functions checked | 1 | of 3 found |
-| Rules written | 6 |  |
-| Shipped as tests | 0 |  |
-| Planted bugs caught | none | no rule was shipped |
-| Bugs flagged | 0 |  |
-| Couldn't verify | 0 |  |
-| Still in progress | 6 |  |
-| Inputs tried | 4,000 |  |
+| Scout | Ranks the target's functions by Sonar measures and git churn | 3 functions picked (of 3 found), top: `total`, `vat`, `slugify` |
+| Spec Writer | Writes rules (properties) from each function's code and docstring | 6 rules for 3 functions |
+| Prover | Tries to break each rule with Hypothesis, and proves it with CrossHair where it can | 2 rounds (0 deeper), 4,000 inputs tried; 2 held · 0 broken · 0 inconclusive |
+| Triage | Decides whether a broken rule is a real bug or a bad rule | no rule broke, so there was nothing to decide |
+| Vacuity | Plants bugs with mutmut to check that each rule can fail | — |
+| Shipper | Turns rules into pytest PRs and real bugs into issues | — |
+| Reporter | Writes this report from the saved state and the logs | this report |
 
 ## Bugs found
 
@@ -37,13 +36,17 @@ None.
 
 Nothing yet.
 
-## Coverage holes
+## Rules we threw away
 
-None found, but input coverage is not recorded for 4 of 6 rules.
+None.
 
-## What we couldn't verify, and why
+## What we couldn't verify
 
-**Not finished (6)**
+- Held, but the run stopped before checking that the rule can fail at all (2 rules, all `total`)
+- The run stopped in the middle of the Prover's round (1 rule, `vat`)
+- The run stopped before the Prover tried this rule (3 rules, `vat`, `slugify`)
+
+<details><summary>All 6 rules, one per line</summary>
 
 - `total` (shop/cart.py), "The cart total is never negative": held, but the run stopped before checking that the rule can fail at all
 - `total` (shop/cart.py), "The order of the items does not change the total": held, but the run stopped before checking that the rule can fail at all
@@ -51,6 +54,12 @@ None found, but input coverage is not recorded for 4 of 6 rules.
 - `vat` (shop/tax.py), "Twice the price gives twice the VAT": the run stopped before the Prover tried this rule
 - `slugify` (shop/text.py), "A slug only has letters, digits and dashes": the run stopped before the Prover tried this rule
 - `slugify` (shop/text.py), "Making a slug of a slug changes nothing": the run stopped before the Prover tried this rule
+
+</details>
+
+## Coverage holes
+
+None found, but input coverage is not recorded for 4 of 6 rules.
 
 ## Night shift log
 
