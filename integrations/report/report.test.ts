@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { stamp } from "../../orchestrator/src/log/log.js";
 import { badNight } from "./fixtures/bad-night.js";
@@ -12,7 +12,7 @@ import { busyNight } from "./fixtures/busy-night.js";
 import { quietNight } from "./fixtures/quiet-night.js";
 import { rerunNight } from "./fixtures/rerun-night.js";
 import { writeNight } from "./fixtures/write-night.js";
-import { buildReport, latestEvents, readReviews, type ReportInput, reviewFromIssue, writeReport } from "./report.js";
+import { buildReport, ghPath, latestEvents, readReviews, type ReportInput, reviewFromIssue, writeReport } from "./report.js";
 
 process.env.TZ = "Asia/Kolkata"; // the same as in fixtures/render.ts
 
@@ -308,6 +308,18 @@ test("reviews: the label confirmed, closed as not planned with the last comment 
   assert.deepEqual(asked[0], ["issue", "view", "8", "--repo", "o/fork", "--json", "state,stateReason,labels,comments"]);
   const failing = (args: string[]) => (args[2] === "9" ? "not json" : JSON.stringify({ labels: [{ name: "confirmed" }] }));
   assert.deepEqual(readReviews("https://github.com/o/fork", [8, 9], failing), {}); // gh failed: all awaiting review
+});
+
+test("gh path: GH_BIN if absolute, else the first gh in an absolute PATH folder, never a relative one", () => {
+  const file = process.platform === "win32" ? "gh.exe" : "gh";
+  const root = process.platform === "win32" ? "C:\\tools" : "/tools";
+  const there = new Set([join(".", file), join(root, "b", file), join(root, "c", file)]);
+  const exists = (path: string) => there.has(path);
+  const PATH = [".", "bin", join(root, "a"), join(root, "b"), join(root, "c")].join(delimiter);
+  assert.equal(ghPath({ PATH }, exists), join(root, "b", file));
+  assert.equal(ghPath({ GH_BIN: join(root, "gh"), PATH }, exists), join(root, "gh"));
+  assert.throws(() => ghPath({ GH_BIN: "gh", PATH }, exists), /GH_BIN must be the absolute path/);
+  assert.throws(() => ghPath({ PATH: [".", "bin"].join(delimiter) }, exists), /gh was not found/);
 });
 
 test("why it matters: whole sentences up to 300 characters, never stopping inside a quote or parenthesis", () => {

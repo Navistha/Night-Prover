@@ -11,7 +11,7 @@
 
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { basename, join, resolve } from "node:path";
+import { basename, delimiter, isAbsolute, join, resolve } from "node:path";
 import type { Verdict } from "../../agents/triage/run.js";
 import { stamp } from "../../orchestrator/src/log/log.js";
 import type { Property, Target } from "../../orchestrator/src/state/store.js";
@@ -859,7 +859,25 @@ function readVerdicts(root: string, props: Property[]): ReportInput["verdicts"] 
 }
 
 export type GhCall = (args: string[]) => string;
-const runGh: GhCall = (args) => execFileSync("gh", args, { encoding: "utf8", timeout: 60_000, stdio: ["ignore", "pipe", "pipe"] });
+
+/**
+ * The absolute path of gh: GH_BIN if set (it must be absolute), else the first gh in an absolute PATH folder.
+ * Relative PATH entries such as "." are skipped, so a gh planted in the working folder is never run.
+ */
+export function ghPath(env: NodeJS.ProcessEnv = process.env, exists: (path: string) => boolean = existsSync): string {
+  if (env.GH_BIN) {
+    if (!isAbsolute(env.GH_BIN)) throw new Error("GH_BIN must be the absolute path of the gh executable");
+    return env.GH_BIN;
+  }
+  const file = process.platform === "win32" ? "gh.exe" : "gh";
+  const pathVar = env.PATH ?? env.Path ?? "";
+  for (const dir of pathVar.split(delimiter)) {
+    if (dir && isAbsolute(dir) && exists(join(dir, file))) return join(dir, file);
+  }
+  throw new Error("gh was not found in an absolute PATH folder; set GH_BIN to its absolute path");
+}
+
+const runGh: GhCall = (args) => execFileSync(ghPath(), args, { encoding: "utf8", timeout: 60_000, stdio: ["ignore", "pipe", "pipe"] });
 
 type IssueJson = { state?: string; stateReason?: string; labels?: { name: string }[]; comments?: { body?: string }[] };
 
