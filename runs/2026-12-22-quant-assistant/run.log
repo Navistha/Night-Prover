@@ -1,0 +1,38 @@
+2026-12-22 12:29:46 [Pipeline] Run started on target quant-assistant (https://github.com/Navistha/quant-assistant). 90 properties saved from earlier runs.
+2026-12-22 12:29:46 [Pipeline] Deadline 2026-12-22 12:59:46. Deeper rounds may start until 2026-12-22 12:34:46.
+2026-12-22 12:29:47 [Scout] Skipped: 17 functions were already found in an earlier run.
+2026-12-22 12:29:48 [Prover] No property is left to deepen (deeper rounds run: 0); continuing with the vacuity check.
+2026-12-22 12:33:35 [Shipper] rag.ingest.chunk_text#chunks-respect-size-cap: shipped as a pytest test - quality gate passed, PR merged: https://github.com/Navistha/quant-assistant/pull/46
+2026-12-22 12:37:49 [Shipper] rag.ingest.chunk_text#chunks-are-clean-substrings: shipped as a pytest test - quality gate passed, PR merged: https://github.com/Navistha/quant-assistant/pull/47
+2026-12-22 12:41:28 [Shipper] rag.ingest.chunk_text#first-and-last-content-kept: shipped as a pytest test - quality gate passed, PR merged: https://github.com/Navistha/quant-assistant/pull/48
+2026-12-22 12:45:45 [Shipper] paper_trading.simulator.SimulatedBroker.submit_order#position-value-hits-target: shipped as a pytest test - quality gate passed, PR merged: https://github.com/Navistha/quant-assistant/pull/49
+2026-12-22 12:50:02 [Shipper] paper_trading.simulator.SimulatedBroker.submit_order#value-conserved-at-fill-price: shipped as a pytest test - quality gate passed, PR merged: https://github.com/Navistha/quant-assistant/pull/50
+2026-12-22 12:53:47 [Shipper] paper_trading.simulator.SimulatedBroker.submit_order#fill-log-consistent: shipped as a pytest test - quality gate passed, PR merged: https://github.com/Navistha/quant-assistant/pull/51
+2026-12-22 12:57:32 [Shipper] paper_trading.simulator.SimulatedBroker.submit_order#repeat-order-is-hold: shipped as a pytest test - quality gate passed, PR merged: https://github.com/Navistha/quant-assistant/pull/52
+2026-12-22 13:01:18 [Shipper] paper_trading.simulator.SimulatedBroker.submit_order#weight-sign-mirror: shipped as a pytest test - quality gate passed, PR merged: https://github.com/Navistha/quant-assistant/pull/53
+2026-12-22 13:05:49 [Shipper] strategy.backtest.run_backtest#no-lookahead-on-data: shipped as a pytest test - quality gate passed, PR merged: https://github.com/Navistha/quant-assistant/pull/54
+2026-12-22 13:10:07 [Shipper] strategy.backtest.run_backtest#signal-acts-next-day: shipped as a pytest test - quality gate passed, PR merged: https://github.com/Navistha/quant-assistant/pull/55
+2026-12-22 13:13:59 [Shipper] strategy.backtest.run_backtest#higher-cost-never-helps: shipped as a pytest test - quality gate passed, PR merged: https://github.com/Navistha/quant-assistant/pull/56
+2026-12-22 13:18:15 [Shipper] strategy.backtest.run_backtest#result-shapes-and-bounds: shipped as a pytest test - quality gate passed, PR merged: https://github.com/Navistha/quant-assistant/pull/57
+2026-12-22 13:22:33 [Shipper] strategy.backtest.run_backtest#mirror-signal: shipped as a pytest test - quality gate passed, PR merged: https://github.com/Navistha/quant-assistant/pull/58
+2026-12-22 13:26:21 [Shipper] strategy.backtest.run_backtest#flat-price-never-profits: shipped as a pytest test - quality gate passed, PR merged: https://github.com/Navistha/quant-assistant/pull/59
+2026-12-22 13:30:36 [Shipper] paper_trading.simulator.SimulatedBroker.portfolio_value#no-holdings-equals-cash: shipped as a pytest test - quality gate passed, PR merged: https://github.com/Navistha/quant-assistant/pull/60
+2026-12-22 13:34:27 [Shipper] paper_trading.simulator.SimulatedBroker.portfolio_value#unpriced-worth-zero-extra-prices-ignored: shipped as a pytest test - quality gate passed, PR merged: https://github.com/Navistha/quant-assistant/pull/61
+2026-12-22 13:38:47 [Shipper] paper_trading.simulator.SimulatedBroker.portfolio_value#price-change-scales-by-shares: shipped as a pytest test - quality gate passed, PR merged: https://github.com/Navistha/quant-assistant/pull/62
+2026-12-22 13:42:38 [Shipper] paper_trading.simulator.SimulatedBroker.portfolio_value#cash-shift-passes-through: shipped as a pytest test - quality gate passed, PR merged: https://github.com/Navistha/quant-assistant/pull/63
+2026-12-22 13:46:22 [Shipper] paper_trading.simulator.SimulatedBroker.portfolio_value#read-only-and-repeatable: shipped as a pytest test - quality gate passed, PR merged: https://github.com/Navistha/quant-assistant/pull/64
+2026-12-22 13:50:42 [Shipper] paper_trading.simulator.SimulatedBroker.portfolio_value#holdings-order-irrelevant: shipped as a pytest test - quality gate passed, PR merged: https://github.com/Navistha/quant-assistant/pull/65
+2026-12-22 13:55:02 [Shipper] strategy.backtest.print_report#returns-none-fixed-line-layout: shipped as a pytest test - quality gate passed, PR merged: https://github.com/Navistha/quant-assistant/pull/66
+2026-12-22 13:58:54 [Shipper] strategy.backtest.print_report#header-names-ticker-then-signal: shipped as a pytest test - quality gate passed, PR merged: https://github.com/Navistha/quant-assistant/pull/67
+2026-12-22 14:03:09 [Shipper] strategy.backtest.print_report#percent-fields-round-to-value: shipped as a pytest test - quality gate passed, PR merged: https://github.com/Navistha/quant-assistant/pull/68
+2026-12-22 14:06:57 [Shipper] strategy.backtest.print_report#sharpe-shown-to-two-decimals: shipped as a pytest test - quality gate passed, PR merged: https://github.com/Navistha/quant-assistant/pull/69
+2026-12-22 14:10:49 [Shipper] strategy.backtest.print_report#trade-count-printed-exactly: shipped as a pytest test - quality gate passed, PR merged: https://github.com/Navistha/quant-assistant/pull/70
+2026-12-22 14:14:33 [Shipper] strategy.risk.size_position#no-lookahead: shipped as a pytest test - quality gate passed, PR merged: https://github.com/Navistha/quant-assistant/pull/71
+2026-12-22 14:18:54 [Shipper] strategy.risk.size_position#price-scale-invariant: shipped as a pytest test - quality gate passed, PR merged: https://github.com/Navistha/quant-assistant/pull/72
+2026-12-22 14:23:07 [Shipper] strategy.risk.volatility_target_weight#capped-at-one-no-nan-same-index: shipped as a pytest test - quality gate passed, PR merged: https://github.com/Navistha/quant-assistant/pull/73
+2026-12-22 14:27:04 [Shipper] strategy.risk.volatility_target_weight#no-lookahead: shipped as a pytest test - quality gate passed, PR merged: https://github.com/Navistha/quant-assistant/pull/74
+2026-12-22 14:30:48 [Shipper] strategy.risk.volatility_target_weight#monotone-in-target-vol: shipped as a pytest test - quality gate passed, PR merged: https://github.com/Navistha/quant-assistant/pull/75
+2026-12-22 14:34:38 [Shipper] strategy.risk.volatility_target_weight#higher-vol-smaller-weight: shipped as a pytest test - quality gate passed, PR merged: https://github.com/Navistha/quant-assistant/pull/76
+2026-12-22 14:38:56 [Shipper] strategy.risk.volatility_target_weight#sign-flip-invariant: shipped as a pytest test - quality gate passed, PR merged: https://github.com/Navistha/quant-assistant/pull/77
+2026-12-22 14:38:56 [Reporter] Report written to runs/quant-assistant/report.md
+2026-12-22 14:38:56 [Pipeline] Run finished in 7749s: 90 properties, 71 shipped, 11 rejected, 4 real bugs found.
