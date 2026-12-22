@@ -1,0 +1,47 @@
+2026-12-22 18:22:29 [Pipeline] Run started on target quant-assistant (https://github.com/Navistha/quant-assistant). 90 properties saved from earlier runs.
+2026-12-22 18:22:29 [Pipeline] Deadline 2026-12-22 18:52:29. Deeper rounds may start until 2026-12-22 18:27:29.
+2026-12-22 18:22:29 [Vacuity] paper_trading.simulator.run_paper_trading#index-is-sorted-common-dates round 10: held - vacuity check retried: the worker was updated
+2026-12-22 18:22:30 [Vacuity] paper_trading.simulator.run_paper_trading#no-lookahead round 13: held - vacuity check retried: the worker was updated
+2026-12-22 18:22:30 [Vacuity] paper_trading.simulator.run_paper_trading#kill-switch-latches-flat round 13: held - vacuity check retried: the worker was updated
+2026-12-22 18:22:31 [Vacuity] paper_trading.simulator.run_paper_trading#kill-switch-not-before-sixth-date round 13: held - vacuity check retried: the worker was updated
+2026-12-22 18:22:31 [Vacuity] paper_trading.simulator.run_paper_trading#constant-prices-no-gain round 13: held - vacuity check retried: the worker was updated
+2026-12-22 18:22:31 [Vacuity] strategy.signals.register#returns-same-object round 10: held - vacuity check retried: the worker was updated
+2026-12-22 18:22:31 [Vacuity] strategy.signals.register#stored-under-exact-name round 10: held - vacuity check retried: the worker was updated
+2026-12-22 18:22:31 [Vacuity] strategy.signals.register#other-entries-untouched round 10: held - vacuity check retried: the worker was updated
+2026-12-22 18:22:32 [Vacuity] strategy.signals.register#last-registration-wins round 10: held - vacuity check retried: the worker was updated
+2026-12-22 18:22:32 [Vacuity] strategy.signals.register#deferred-binding-keeps-own-name round 10: held - vacuity check retried: the worker was updated
+2026-12-22 18:22:32 [Scout] Skipped: 17 functions were already found in an earlier run.
+2026-12-22 18:22:33 [Pipeline] Run crashed: Command failed: git pull --quiet --ff-only. All finished work is saved; run the same command again to resume.
+2026-12-22 18:23:36 [Pipeline] Run started on target quant-assistant (https://github.com/Navistha/quant-assistant). 90 properties saved from earlier runs.
+2026-12-22 18:23:36 [Pipeline] Resumed after crash during the Vacuity step, at property 81 of 90: 80 of 90 had already finished that step (last saved: strategy.signals.register#deferred-binding-keeps-own-name held at 2026-12-22 18:22:32). Finished work is kept and will not be redone.
+2026-12-22 18:23:36 [Pipeline] Deadline 2026-12-22 18:52:29, kept from the run that did not finish. Deeper rounds may start until 2026-12-22 18:27:29.
+2026-12-22 18:23:36 [Scout] Skipped: 17 functions were already found in an earlier run.
+2026-12-22 18:23:37 [Pipeline] Run crashed: Command failed: git pull --quiet --ff-only. All finished work is saved; run the same command again to resume.
+2026-12-22 18:24:25 [Pipeline] Run started on target quant-assistant (https://github.com/Navistha/quant-assistant). 90 properties saved from earlier runs.
+2026-12-22 18:24:25 [Pipeline] Resumed after crash during the Vacuity step, at property 81 of 90: 80 of 90 had already finished that step (last saved: strategy.signals.register#deferred-binding-keeps-own-name held at 2026-12-22 18:22:32). Finished work is kept and will not be redone.
+2026-12-22 18:24:25 [Pipeline] Deadline 2026-12-22 18:52:29, kept from the run that did not finish. Deeper rounds may start until 2026-12-22 18:27:29.
+2026-12-22 18:24:25 [Scout] Skipped: 17 functions were already found in an earlier run.
+2026-12-22 18:24:27 [Prover] paper_trading.simulator.run_paper_trading#no-lookahead round 14: attack started - deeper round 14: up to 16,000 inputs, aimed at untested inputs
+2026-12-22 18:28:49 [Prover] paper_trading.simulator.run_paper_trading#no-lookahead round 14: held - no counterexample in 16,000 inputs; covered 5 of 5 input categories
+2026-12-22 18:28:49 [Prover] The time for deeper rounds is over (deeper rounds run: 1); continuing with the vacuity check.
+2026-12-22 18:31:08 [Vacuity] paper_trading.simulator.run_paper_trading#index-is-sorted-common-dates: passed the vacuity check - killed 70 of 117 planted bugs; passed 5 reruns
+2026-12-22 18:41:49 [Vacuity] paper_trading.simulator.run_paper_trading#no-lookahead: passed the vacuity check - killed 114 of 117 planted bugs; passed 5 reruns
+2026-12-22 19:00:48 [Vacuity] paper_trading.simulator.run_paper_trading#kill-switch-latches-flat: passed the vacuity check - killed 67 of 117 planted bugs; passed 5 reruns
+2026-12-22 19:03:16 [Vacuity] paper_trading.simulator.run_paper_trading#kill-switch-not-before-sixth-date: passed the vacuity check - killed 69 of 117 planted bugs; passed 5 reruns
+2026-12-22 19:05:44 [Vacuity] paper_trading.simulator.run_paper_trading#constant-prices-no-gain: passed the vacuity check - killed 69 of 117 planted bugs; passed 5 reruns
+2026-12-22 19:06:02 [Vacuity] strategy.signals.register#returns-same-object: Rejected: the property noticed none of the bugs planted in its function (killed 0 of 1 mutants of register)
+2026-12-22 19:06:32 [Vacuity] strategy.signals.register#stored-under-exact-name: passed the vacuity check - killed 1 of 1 planted bugs; passed 5 reruns
+2026-12-22 19:06:57 [Vacuity] strategy.signals.register#other-entries-untouched: passed the vacuity check - killed 1 of 1 planted bugs; passed 5 reruns
+2026-12-22 19:07:27 [Vacuity] strategy.signals.register#last-registration-wins: passed the vacuity check - killed 1 of 1 planted bugs; passed 5 reruns
+2026-12-22 19:08:03 [Vacuity] strategy.signals.register#deferred-binding-keeps-own-name: passed the vacuity check - killed 1 of 1 planted bugs; passed 5 reruns
+2026-12-22 19:13:02 [Shipper] paper_trading.simulator.run_paper_trading#index-is-sorted-common-dates: shipped as a pytest test - quality gate passed, PR merged: https://github.com/Navistha/quant-assistant/pull/78
+2026-12-22 19:17:30 [Shipper] paper_trading.simulator.run_paper_trading#no-lookahead: shipped as a pytest test - quality gate passed, PR merged: https://github.com/Navistha/quant-assistant/pull/79
+2026-12-22 19:21:54 [Shipper] paper_trading.simulator.run_paper_trading#kill-switch-latches-flat: shipped as a pytest test - quality gate passed, PR merged: https://github.com/Navistha/quant-assistant/pull/80
+2026-12-22 19:26:23 [Shipper] paper_trading.simulator.run_paper_trading#kill-switch-not-before-sixth-date: shipped as a pytest test - quality gate passed, PR merged: https://github.com/Navistha/quant-assistant/pull/81
+2026-12-22 19:30:52 [Shipper] paper_trading.simulator.run_paper_trading#constant-prices-no-gain: shipped as a pytest test - quality gate passed, PR merged: https://github.com/Navistha/quant-assistant/pull/82
+2026-12-22 19:35:10 [Shipper] strategy.signals.register#stored-under-exact-name: shipped as a pytest test - quality gate passed, PR merged: https://github.com/Navistha/quant-assistant/pull/83
+2026-12-22 19:39:27 [Shipper] strategy.signals.register#other-entries-untouched: shipped as a pytest test - quality gate passed, PR merged: https://github.com/Navistha/quant-assistant/pull/84
+2026-12-22 19:43:11 [Shipper] strategy.signals.register#last-registration-wins: shipped as a pytest test - quality gate passed, PR merged: https://github.com/Navistha/quant-assistant/pull/85
+2026-12-22 19:47:21 [Shipper] strategy.signals.register#deferred-binding-keeps-own-name: shipped as a pytest test - quality gate passed, PR merged: https://github.com/Navistha/quant-assistant/pull/86
+2026-12-22 19:47:21 [Reporter] Report written to runs/quant-assistant/report.md
+2026-12-22 19:47:21 [Pipeline] Run finished in 4976s: 90 properties, 80 shipped, 2 rejected, 4 real bugs found.
