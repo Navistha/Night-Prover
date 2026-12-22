@@ -48,7 +48,7 @@ ${cex.error}
 ${source}
 \`\`\`
 `;
-  const { final_text } = await askTirion({ prompt, files: [], cwd, mode: "ask", timeoutS });
+  const { final_text } = await askTirion({ prompt, files: [], cwd, mode: "ask", timeoutS, stage: "Triage" });
   const start = final_text.indexOf("{");
   const end = final_text.lastIndexOf("}");
   const v = start >= 0 && end > start ? JSON.parse(final_text.slice(start, end + 1)) : null;

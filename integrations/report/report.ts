@@ -3,17 +3,19 @@
 //   npx tsx integrations/report/report.ts targets/<name>.yaml
 //
 // Run it from the repo root, after the pipeline has exited, or the report says the run stopped early.
-// It only reads the saved state, the run logs, the ship records and Triage's verdicts.
+// It only reads the saved state, the run logs, the ship records, Triage's verdicts, the target yaml (known_bugs)
+// and, with `gh issue view`, how each bug's issue was reviewed.
 //
 // buildReport itself is pure: its caller reads the files and passes their contents in.
 // Numbers come only from the input. What the input does not say is shown as "not recorded".
 
+import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import type { Verdict } from "../../agents/triage/run.js";
 import { stamp } from "../../orchestrator/src/log/log.js";
 import type { Property, Target } from "../../orchestrator/src/state/store.js";
-import { clean, inside, parseTargetYaml } from "../sonar/scout.js";
+import { clean, inside, type KnownBug, parseTargetYaml } from "../sonar/scout.js";
 
 /** One line of runs/<date>/events.jsonl, as orchestrator/src/log/log.ts writes it. */
 export type RunEvent = { at: string; stage: string; event: string; message: string; [key: string]: unknown };
@@ -33,6 +35,10 @@ export type ShipRecord = {
 
 export type BugVerdict = Extract<Verdict, { verdict: "REAL_BUG" }>;
 
+/** A maintainer's review of a bug's issue (readReviews). A bug without one is awaiting review. */
+export type Review = { status: "confirmed" } | { status: "not a bug"; reason: string };
+export type { KnownBug };
+
 export type ReportInput = {
   target: Pick<Target, "name" | "repo">;
   props: Property[];
@@ -40,10 +46,13 @@ export type ReportInput = {
   ships: ShipRecord[];
   verdicts: Record<string, BugVerdict>; // by property id
   binsFirst?: boolean; // whether the next run's Prover aims at untried bins first (--bins-first); default false
+  reviews?: Record<number, Review | undefined>; // by issue number
+  knownBugs?: KnownBug[]; // known_bugs in the target yaml, for the benchmark section
 };
 
 const MISSING = "not recorded";
 const MAX_VALUE = 160; // characters shown of one failing argument
+const MAX_SENTENCES = 300; // characters of whole sentences shown from an explanation or a review comment
 
 // --- Text ------------------------------------------------------------------
 
@@ -75,6 +84,54 @@ function functionName(target: string): string {
 
 const table = (head: string[], rows: string[][]) =>
   [head, head.map(() => "---"), ...rows].map((cells) => `| ${cells.join(" | ")} |`).join("\n");
+
+/** Whether `text` leaves no parenthesis or quote open. An apostrophe, as in "it's" or "users'", is not a quote. */
+function isClosed(text: string): boolean {
+  let parens = 0;
+  let curly = 0;
+  let single = 0;
+  let double = false;
+  let backtick = false;
+  [...text].forEach((char, index, chars) => {
+    const before = chars[index - 1] ?? " ";
+    const after = chars[index + 1] ?? " ";
+    if (char === "(") parens++;
+    else if (char === ")") parens = Math.max(0, parens - 1);
+    else if (char === '"') double = !double;
+    else if (char === "`") backtick = !backtick;
+    else if (char === "\u201C") curly++;
+    else if (char === "\u201D") curly = Math.max(0, curly - 1);
+    else if (char === "'" || char === "\u2018" || char === "\u2019") {
+      if (/[\s([]/.test(before) && /\S/.test(after)) single++;
+      else if (single > 0 && /\S/.test(before) && !/\w/.test(after)) single--;
+    }
+  });
+  return parens === 0 && curly === 0 && single === 0 && !double && !backtick;
+}
+
+/**
+ * The first whole sentences of `text`, at most MAX_SENTENCES characters, never stopping inside a quote or parenthesis.
+ * If even the first sentence is longer, its start up to a word boundary with nothing left open, and "...".
+ */
+function sentences(text: string): string {
+  let taken = "";
+  let kept = "";
+  for (const { segment } of new Intl.Segmenter("en", { granularity: "sentence" }).segment(text)) {
+    taken += segment;
+    if (taken.trim().length > MAX_SENTENCES) break;
+    if (isClosed(taken)) kept = taken;
+  }
+  if (kept.trim()) return kept.trim();
+  let words = "";
+  let start = "";
+  for (const word of text.split(" ")) {
+    const next = words ? `${words} ${word}` : word;
+    if (next.length > MAX_SENTENCES - 3) break;
+    words = next;
+    if (isClosed(words)) start = words;
+  }
+  return start ? `${start.replace(/[\s,;:.]+$/, "")}...` : "";
+}
 
 // --- Properties ------------------------------------------------------------
 
@@ -150,6 +207,24 @@ function outcomeOf(p: Property): Outcome {
 const isPending = (p: Property) => outcomeOf(p) === "unfinished" || stateOf(p) === "HELD";
 /** Held is not enough: a rule that has not passed the vacuity check may be unable to fail. */
 const isVouchedFor = (p: Property) => outcomeOf(p) === "shipped" || (outcomeOf(p) === "held" && !isPending(p));
+
+type Planted = { killed: number; total: number };
+
+/** The bugs the vacuity check planted and the rule caught, from its note "killed 17 of 18 planted bugs; ..." (orchestrator/src/stages/vacuity.ts). */
+function plantedOf(p: Property): Planted | undefined {
+  const note = p.history.findLast(({ state }) => state.toUpperCase() === "VACUITY_CHECKED")?.note ?? "";
+  const [, killed, total] = /^killed (\d+) of (\d+) planted bugs/.exec(note) ?? [];
+  return killed === undefined ? undefined : { killed: Number(killed), total: Number(total) };
+}
+
+/** Planted bugs caught, summed over the shipped rules; `rules` counts those that have the numbers. */
+function plantedIn(shipped: Property[]): Planted & { rules: number; percent?: string } {
+  const known = shipped.map(plantedOf).filter((planted) => planted !== undefined);
+  const killed = known.reduce((sum, planted) => sum + planted.killed, 0);
+  const total = known.reduce((sum, planted) => sum + planted.total, 0);
+  // Rounded down, so a rule set that missed one planted bug never shows 100%.
+  return { killed, total, rules: known.length, percent: total > 0 ? `${Math.floor((killed * 100) / total)}%` : undefined };
+}
 
 // --- Raw errors in plain words ---------------------------------------------
 // The raw text stays in the PR or issue, the ship record and the run log. Unknown errors are not copied here either.
@@ -272,14 +347,42 @@ function statusOf(run: Run | undefined): Status {
 
 // --- Sections --------------------------------------------------------------
 
-type Context = ReportInput & { night: Night; status: Status; holes: Hole[]; inputs: ReturnType<typeof inputsTried> };
+type Context = ReportInput & {
+  night: Night;
+  status: Status;
+  holes: Hole[];
+  inputs: ReturnType<typeof inputsTried>;
+  bugs: Record<"flagged" | "confirmed" | "dismissed" | "awaiting" | "open", Property[]>; // open: confirmed or awaiting
+};
 type Hole = { property: Property; bin: string };
 
-const shipOf = (c: Context, p: Property) => c.ships.find((ship) => ship.property === p.id);
-const withOutcome = (c: Context, outcome: Outcome) => c.props.filter((p) => outcomeOf(p) === outcome);
-const issueLink = (c: Context, p: Property) => link("issue", p.issue_url ?? shipOf(c, p)?.issue?.url) ?? "issue not filed yet";
+const shipOf = (c: Pick<ReportInput, "ships">, p: Property) => c.ships.find((ship) => ship.property === p.id);
+const withOutcome = (c: Pick<ReportInput, "props">, outcome: Outcome) => c.props.filter((p) => outcomeOf(p) === outcome);
+const issueUrl = (c: Pick<ReportInput, "ships">, p: Property) => p.issue_url ?? shipOf(c, p)?.issue?.url;
+const issueLink = (c: Context, p: Property) => link("issue", issueUrl(c, p)) ?? "issue not filed yet";
 // After shipping, the PR's URL is also at the end of the property's last note.
-const prLink = (c: Context, p: Property) => link("PR", shipOf(c, p)?.pr?.url ?? /PR (?:merged|closed): (https:\S+)$/.exec(lastNote(p))?.[1]);
+const prUrl = (c: Context, p: Property) => shipOf(c, p)?.pr?.url ?? /PR (?:merged|closed): (https:\S+)$/.exec(lastNote(p))?.[1];
+const prLink = (c: Context, p: Property) => link("PR", prUrl(c, p));
+
+const issueNumber = (url: string | undefined) => Number(/\/issues\/(\d+)$/.exec(url ?? "")?.[1]) || undefined;
+const reviewOf = (c: Pick<ReportInput, "ships" | "reviews">, p: Property) => {
+  const number = issueNumber(issueUrl(c, p));
+  return number === undefined ? undefined : c.reviews?.[number];
+};
+const reviewWords = (c: Context, p: Property) => reviewOf(c, p)?.status ?? "awaiting review";
+
+function sortBugs(input: ReportInput): Context["bugs"] {
+  const flagged = withOutcome(input, "bug");
+  const is = (status: string | undefined) => flagged.filter((p) => reviewOf(input, p)?.status === status);
+  return { flagged, confirmed: is("confirmed"), dismissed: is("not a bug"), awaiting: is(undefined), open: flagged.filter((p) => reviewOf(input, p)?.status !== "not a bug") };
+}
+
+/** The rules grouped by their function, in the order the functions first come up. */
+function byFunction(props: Property[]): Map<string, Property[]> {
+  const groups = new Map<string, Property[]>();
+  for (const p of props) groups.set(p.target, [...(groups.get(p.target) ?? []), p]);
+  return groups;
+}
 
 function findHoles(props: Property[]): Hole[] {
   return props.flatMap((property) =>
@@ -300,42 +403,26 @@ function header({ target, night, status }: Context): string {
   ].join("\n");
 }
 
-// Words that make "X is never Y" mean more than its opposite "X can be Y", such as a condition or a second claim.
-const NOT_SIMPLE = /\b(?:never|not|no|nor|any|every|each|all|both|and|or|but|if|when|whenever|unless|once|while|until)\b|\. /i;
+const MAX_FUNCTIONS = 4; // named in the headline
 
-/** "hand" -> "hands" */
-function thirdPerson(verb: string): string {
-  if (verb === "be") return "is";
-  if (verb === "have") return "has";
-  if (/[^aeiou]y$/.test(verb)) return `${verb.slice(0, -1)}ies`;
-  return /(?:s|x|z|ch|sh|o)$/.test(verb) ? `${verb}es` : `${verb}s`;
+/** "`intcomma` ×4, `metric` ×2, `naturalsize`": the bugs per function, most first. */
+function perFunction(bugs: Property[]): string {
+  const named = [...byFunction(bugs)]
+    .sort(([, a], [, b]) => b.length - a.length)
+    .map(([target, rules]) => `\`${target.split("::")[1] ?? target}\`${rules.length > 1 ? ` ×${rules.length}` : ""}`);
+  const others = named.length - MAX_FUNCTIONS;
+  return [...named.slice(0, MAX_FUNCTIONS), ...(others > 0 ? [count(others, "other function")] : [])].join(", ");
 }
 
-/**
- * What goes wrong when the rule breaks: from a simple "X is never Y" claim, or from Triage's
- * "<function> promises never to <do something>". Otherwise the claim is quoted.
- */
-function whatGoesWrong(c: Context, p: Property): string {
-  const text = plain(p.claim).replace(/\.$/, "");
-  const name = p.target.split("::")[1];
-  const [, subject, rest] = /^([^,;:]+?) (?:is|are) never ([^,;:]+)$/i.exec(text) ?? [];
-  if (subject && !NOT_SIMPLE.test(`${subject} ${rest}`) && !subject.includes(name)) {
-    // Lowercase "A price" and "Prices", but not "VAT".
-    return `lets ${subject.replace(/^[A-Z](?=[a-z]*(?: |$))/, (letter) => letter.toLowerCase())} be ${rest}`;
-  }
-  const [, who, verb, what] = /^`?(\w+)`?(?:\(\))? promises never to ([a-z]+) ([^,;:.]+)[,;.]/.exec(explanationOf(p, c.verdicts[p.id])) ?? [];
-  if (who === name && !verb.endsWith("ly") && !NOT_SIMPLE.test(what)) return `${thirdPerson(verb)} ${what}`;
-  return `breaks the rule "${text}"`;
-}
-
-/** The bug headline is bold only up to the count; the others are bold as a whole. */
+/** Only confirmed bugs count as bugs here; the bug headline is bold only up to the count, the others as a whole. */
 function headline(c: Context): string {
-  const bugs = withOutcome(c, "bug");
-  if (bugs.length === 0) return `**${headlineWithoutBugs(c)}**`;
-  const named = bugs.slice(0, 2).map((p) => `\`${p.target.split("::")[1]}\` ${whatGoesWrong(c, p)} (${issueLink(c, p).replace("[issue #", "[#")})`);
-  const parts = bugs.length > 2 ? [...named, `${num(bugs.length - 2)} more`] : named;
-  const list = parts.length > 1 ? `${parts.slice(0, -1).join(", ")}, and ${parts.at(-1)}` : parts[0];
-  return `**${count(bugs.length, "real bug")} tonight:** ${list}.`;
+  const { confirmed, awaiting } = c.bugs;
+  if (confirmed.length > 0) {
+    const more = awaiting.length > 0 ? `, plus ${num(awaiting.length)} more awaiting review` : "";
+    return `**${count(confirmed.length, "confirmed bug")} tonight:** ${perFunction(confirmed)}${more}.`;
+  }
+  if (awaiting.length > 0) return `**No confirmed bug yet, ${num(awaiting.length)} awaiting review:** ${perFunction(awaiting)}.`;
+  return `**${headlineWithoutBugs(c)}**`;
 }
 
 function headlineWithoutBugs(c: Context): string {
@@ -346,6 +433,8 @@ function headlineWithoutBugs(c: Context): string {
   }
   const unsure = withOutcome(c, "unsure").length;
   if (unsure > 0) return `${count(unsure, "rule")} broke, but Triage could not tell whether the code or the rule is wrong.`;
+  const dismissed = c.bugs.dismissed.length;
+  if (dismissed > 0) return `${count(dismissed, "flagged bug")} turned out not to be ${dismissed === 1 ? "a bug" : "bugs"} after review; no confirmed bug tonight.`;
   if (c.props.length === 0) return "No rules were checked tonight.";
   const pending = c.props.filter(isPending).length;
   if (pending > 0) return `Nothing broke, but the work is not finished: ${pending} of ${count(c.props.length, "rule")} still need checking.`;
@@ -358,9 +447,14 @@ function atAGlance(c: Context): string {
   const checked = new Set(props.filter((p) => attacksOf(p).length > 0).map((p) => p.target)).size;
   const found = night.runs.flat().findLast(({ event }) => event === "functions_found")?.functions;
   const shipped = withOutcome(c, "shipped");
-  const bugs = withOutcome(c, "bug");
+  const { flagged, confirmed, dismissed, awaiting } = c.bugs;
   const notVerified = props.filter((p) => outcomeOf(p) in NOT_VERIFIED).length;
-  const inProgress = props.length - shipped.length - bugs.length - notVerified;
+  const inProgress = props.length - shipped.length - flagged.length - notVerified;
+  const planted = plantedIn(shipped);
+  const unplanted = shipped.length - planted.rules;
+  const plantedRow = planted.percent
+    ? [`${num(planted.killed)} of ${num(planted.total)}`, `${planted.percent}, over ${count(planted.rules, "shipped rule")}${unplanted > 0 ? `; ${MISSING} for ${unplanted}` : ""}`]
+    : [shipped.length === 0 ? "none" : MISSING, shipped.length === 0 ? "no rule was shipped" : ""];
 
   const { start } = night;
   const old = start ? props.filter((p) => p.history.every((entry) => ms(entry.at) < ms(start))).length : 0;
@@ -368,10 +462,11 @@ function atAGlance(c: Context): string {
     table(
       ["", "Count", "Details"],
       [
-        ["Functions checked", num(checked), Array.isArray(found) ? `of ${num(found.length)} found` : `number found ${MISSING}`],
+        ["Functions checked", num(checked), Array.isArray(found) ? `of ${num(found.length)} found` : ""],
         ["Rules written", num(props.length), ""],
-        ["Shipped as tests", num(shipped.length), shipped.map((p) => prLink(c, p) ?? `PR ${MISSING}`).join(", ")],
-        ["Real bugs", num(bugs.length), bugs.map((p) => issueLink(c, p)).join(", ")],
+        ["Shipped as tests", num(shipped.length), prRange(c, shipped)],
+        ["Planted bugs caught", ...plantedRow],
+        ["Bugs flagged", num(flagged.length), flagged.length > 0 ? `${num(confirmed.length)} confirmed · ${num(dismissed.length)} not a bug · ${num(awaiting.length)} awaiting review` : ""],
         ["Couldn't verify", num(notVerified), notVerified > 0 ? "details below" : ""],
         ...(inProgress > 0 ? [["Still in progress", num(inProgress), ""]] : []),
         ["Inputs tried", c.inputs.text, ""],
@@ -379,6 +474,17 @@ function atAGlance(c: Context): string {
     ),
     ...(old > 0 ? ["", `${count(old, "rule")} did not change in this run; the results are from an earlier one.`] : []),
   ].join("\n");
+}
+
+/** "PR #21–#25", or "PR #15–#60 (40 of them)" when other PRs lie between. Each is linked in the vouch table. */
+function prRange(c: Context, shipped: Property[]): string {
+  const numbers = [...new Set(shipped.map((p) => Number(/\/pull\/(\d+)$/.exec(prUrl(c, p) ?? "")?.[1])).filter((n) => n > 0))].sort((a, b) => a - b);
+  const unknown = shipped.length - shipped.filter((p) => /\/pull\/\d+$/.test(prUrl(c, p) ?? "")).length;
+  const [low, high] = [numbers[0], numbers.at(-1)];
+  let range = "";
+  if (numbers.length === 1) range = prLink(c, shipped.find((p) => prUrl(c, p)?.endsWith(`/pull/${low}`))!) ?? `PR #${low}`;
+  else if (high !== undefined) range = `PR #${low}–#${high}${high - low + 1 > numbers.length ? ` (${num(numbers.length)} of them)` : ""}`;
+  return [range, ...(unknown > 0 ? [`PR ${MISSING} for ${unknown}`] : [])].filter(Boolean).join("; ");
 }
 
 function failingInput(p: Property, verdict: BugVerdict | undefined): string {
@@ -397,36 +503,68 @@ function explanationOf(p: Property, verdict: BugVerdict | undefined): string {
   return plain(verdict?.explanation ?? note);
 }
 
-/** The first sentence of Triage's explanation. */
+/** The first whole sentences of Triage's explanation. */
 function whyItMatters(p: Property, verdict: BugVerdict | undefined): string {
-  const [first] = new Intl.Segmenter("en", { granularity: "sentence" }).segment(explanationOf(p, verdict));
-  return first?.segment.trim() || MISSING;
+  return sentences(explanationOf(p, verdict)) || MISSING;
 }
 
+/** One heading per function, each of its bugs under it. Bugs a review dismissed are only listed at the end. */
 function bugsFound(c: Context): string {
-  const bugs = withOutcome(c, "bug").map((p) => {
+  const rule = (p: Property) => {
     const verdict = c.verdicts[p.id];
     return [
-      `### ${functionName(p.target)}`,
-      "",
       `**Rule it breaks:** ${plain(p.claim)}`,
       "",
       failingInput(p, verdict),
       "",
       `**Why it matters:** ${whyItMatters(p, verdict)}`,
       "",
-      `**Report:** ${issueLink(c, p)}`,
+      `**Report:** ${issueLink(c, p)} · ${reviewWords(c, p)}`,
     ].join("\n");
+  };
+  const groups = [...byFunction(c.bugs.open)].map(([target, rules]) => [`### ${functionName(target)}`, ...rules.map(rule)].join("\n\n"));
+  const { dismissed } = c.bugs;
+  const reasonOf = (p: Property) => {
+    const review = reviewOf(c, p);
+    return review?.status === "not a bug" ? plain(review.reason) : MISSING;
+  };
+  return [
+    ...(groups.length > 0 ? groups : ["None."]),
+    ...(dismissed.length > 0
+      ? [`**Dismissed after review (${dismissed.length})**\n\n${dismissed.map((p) => `- ${functionName(p.target)}, "${plain(p.claim)}": ${reasonOf(p)}`).join("\n")}`]
+      : []),
+  ].join("\n\n");
+}
+
+/** A known bug on `file.py::name` is found by a bug on that function or on a method of that class; on `file.py`, by any bug in the file. */
+const covers = (known: string, target: string) =>
+  known.includes("::") ? target === known || target.startsWith(`${known}.`) : target.startsWith(`${known}::`);
+const foundBy = (c: Context, known: KnownBug) => c.bugs.open.filter((p) => covers(known.function, p.target));
+
+function knownBugs(c: Context, known: KnownBug[]): string {
+  const rows = known.map((bug) => {
+    const found = foundBy(c, bug);
+    const where = bug.function.includes("::") ? functionName(bug.function) : `\`${plain(bug.function)}\``;
+    return [plain(bug.description), where, found.length > 0 ? `found: ${found.map((p) => issueLink(c, p)).join(", ")}` : "missed"];
   });
-  return bugs.join("\n\n") || "None.";
+  const found = known.filter((bug) => foundBy(c, bug).length > 0).length;
+  return [
+    `Found ${num(found)} of ${count(known.length, "known bug")} without being shown them.`,
+    "",
+    table(["Known bug", "Function", "Result"], rows),
+    "",
+    "A known bug counts as found when a bug was flagged on its function and not dismissed after review.",
+  ].join("\n");
 }
 
 function evidence(p: Property): string {
   const attack = attacksOf(p).at(-1);
   if (!attack) return MISSING;
-  if (attack.state === "HELD" && /^proven\b.*CrossHair/i.test(attack.note)) return "proven (CrossHair, every path checked)";
+  const planted = plantedOf(p);
+  const caught = planted ? ` · caught ${num(planted.killed)} of ${count(planted.total, "planted bug")}` : "";
+  if (attack.state === "HELD" && /^proven\b.*CrossHair/i.test(attack.note)) return `proven (CrossHair, every path checked)${caught}`;
   const tried = attack.inputs === undefined ? `no counterexample; number of inputs ${MISSING}` : `no counterexample in ${num(attack.inputs)} inputs`;
-  return attack.state === "INCONCLUSIVE" ? `${tried}, but the round was inconclusive` : tried;
+  return `${attack.state === "INCONCLUSIVE" ? `${tried}, but the round was inconclusive` : tried}${caught}`;
 }
 
 function pullRequest(c: Context, p: Property): string {
@@ -551,25 +689,58 @@ function planLimitPauses({ runs }: Night): string[] {
 const deeperRounds = ({ runs }: Night) =>
   runs.flat().filter(({ event, state, note }) => event === "state_change" && state === "ATTACKING" && /^deeper round \d+:/.test(String(note))).length;
 
-/** Only the ship records keep AI sessions and their cost. */
+/** The stages whose Tirion calls the pipeline logs as "ai_call" events (orchestrator/src/tirion.ts onAiCall). */
+const AI_STAGES = [
+  ["SpecWriter", "Spec Writer"],
+  ["Triage", "Triage"],
+] as const;
+const dollars = (usd: number) => `$${usd.toFixed(2)}`;
+
+/**
+ * Spec Writer and Triage calls from the "ai_call" events; the Shipper's from its ship records, as ship.ts runs on its own.
+ * A log without any "ai_call" event comes from before they were logged, so those stages are not recorded.
+ */
 function aiUse({ ships, props, night }: Context): string[] {
   const ids = new Set(props.map((p) => p.id));
   const { start } = night;
+  const events = night.runs.flat().filter(({ event }) => event === "ai_call");
+  const stages = events.length === 0 ? [] : AI_STAGES.map(([stage, name]) => {
+    const own = events.filter((event) => event.stage === stage);
+    const priced = own.filter(({ cost_usd }) => typeof cost_usd === "number");
+    return { name, calls: own.length, unpriced: own.length - priced.length, cost: priced.reduce((sum, { cost_usd }) => sum + Number(cost_usd), 0) };
+  });
   const used = ships.filter((ship) => ids.has(ship.property) && ship.sessionIds.length > 0 && (!start || ms(ship.at) >= ms(start)));
-  if (used.length === 0) return [`- **AI calls:** ${MISSING}`, `- **Estimated AI cost:** ${MISSING}`];
-  const calls = used.reduce((sum, ship) => sum + ship.sessionIds.length, 0);
+  if (stages.length === 0 && used.length === 0) return [`- **AI calls:** ${MISSING}`, `- **Estimated AI cost:** ${MISSING}`];
+
   const priced = used.filter((ship) => ship.costUsd !== undefined);
-  const cost = `$${priced.reduce((sum, ship) => sum + (ship.costUsd ?? 0), 0).toFixed(2)}`;
-  const gaps = priced.length < used.length ? `; cost ${MISSING} for ${used.length - priced.length} of ${count(used.length, "rule")}` : "";
+  const shipper = { name: "Shipper", calls: used.reduce((sum, ship) => sum + ship.sessionIds.length, 0), cost: priced.reduce((sum, ship) => sum + (ship.costUsd ?? 0), 0) };
+  const by = (name: string) => (name === "Triage" ? name : `the ${name}`);
+  const missing = [...(stages.length === 0 ? AI_STAGES.map(([, name]) => name) : []), ...(used.length === 0 ? ["Shipper"] : [])];
+  const calls = [...stages, ...(used.length > 0 ? [shipper] : [])].map(({ name, calls: n }) => `${num(n)} by ${by(name)}`);
+  const costs = [
+    ...stages.filter(({ calls: n, unpriced }) => n > unpriced),
+    ...(priced.length > 0 ? [shipper] : []),
+  ].map(({ name, cost }) => ({ name, cost }));
+  const total = costs.reduce((sum, { cost }) => sum + cost, 0);
+  const gaps = [
+    ...stages.filter(({ unpriced }) => unpriced > 0).map(({ name, unpriced }) => `cost ${MISSING} for ${count(unpriced, `${name} call`)}`),
+    ...(priced.length < used.length ? [`cost ${MISSING} for ${used.length - priced.length} of ${count(used.length, "rule")}`] : []),
+  ];
+  const cost = costs.length === 0
+    ? MISSING
+    : `${costs.map(({ name, cost: usd }) => `${dollars(usd)} for ${by(name)}`).join(", ")}${costs.length > 1 ? `, ${dollars(total)} in all` : ""} (covered by the plan, billed $0)${gaps.map((gap) => `; ${gap}`).join("")}`;
   return [
-    `- **AI calls:** ${num(calls)} by the Shipper; Spec Writer and Triage ${MISSING}`,
-    `- **Estimated AI cost:** ${priced.length > 0 ? `${cost} for the Shipper (covered by the plan, billed $0)${gaps}` : MISSING}`,
+    `- **AI calls:** ${calls.join(", ")}${missing.length > 0 ? `; ${missing.join(" and ")} ${MISSING}` : ""}`,
+    `- **Estimated AI cost:** ${cost}`,
   ];
 }
 
+/** Time the pipeline was running: the sum of its runs. */
+const unattended = ({ runs }: Night) => runs.reduce((sum, run) => sum + ms(run[run.length - 1].at) - ms(run[0].at), 0);
+
 function shiftLog(c: Context): string {
   const { runs, start } = c.night;
-  const worked = runs.reduce((sum, run) => sum + ms(run[run.length - 1].at) - ms(run[0].at), 0);
+  const worked = unattended(c.night);
   const list = (label: string, items: string[], none: string) =>
     items.length > 0 ? [`- **${label}:** ${items.length}`, ...items.map((item) => `  - ${item}`)] : [`- **${label}:** ${none}`];
   const all = restarts(c.night);
@@ -584,25 +755,49 @@ function shiftLog(c: Context): string {
   ].join("\n");
 }
 
+/** The numbers a judge wants first, all from the same data as the sections below. */
+function inOneMinute(c: Context): string {
+  const shipped = withOutcome(c, "shipped");
+  const planted = plantedIn(shipped);
+  const { flagged, confirmed } = c.bugs;
+  const known = c.knownBugs ?? [];
+  const lines = [
+    `${count(c.props.length, "rule")} written`,
+    `${num(shipped.length)} ${shipped.length === 1 ? "test" : "tests"} merged (gate passed)`,
+    planted.percent
+      ? `${num(planted.killed)} of ${count(planted.total, "planted bug")} caught (${planted.percent})`
+      : `planted bugs caught: ${shipped.length === 0 ? "none, no rule was shipped" : MISSING}`,
+    `${num(confirmed.length)} of ${count(flagged.length, "flagged bug")} confirmed`,
+    ...(known.length > 0 ? [`${num(known.filter((bug) => foundBy(c, bug).length > 0).length)} of ${count(known.length, "known bug")} found`] : []),
+    c.inputs.text === MISSING ? `inputs tried: ${MISSING}` : `${c.inputs.text} ${c.inputs.total === 1 ? "input" : "inputs"} tried`,
+    c.night.start ? `${duration(unattended(c.night))} unattended` : `hours unattended: ${MISSING}`,
+  ];
+  return ["> **In one minute**", ">", ...lines.map((line) => `> - ${line}`)].join("\n");
+}
+
 function closing(c: Context): string {
   const shipped = withOutcome(c, "shipped").length;
-  const bugs = withOutcome(c, "bug").length;
+  const bugs = c.bugs.open.length;
   const done = [
     ...(c.inputs.total > 0 ? [`${c.inputs.text} ${c.inputs.total === 1 ? "input" : "inputs"} tried`] : []),
     ...(shipped > 0 ? [`${count(shipped, "rule")} turned into ${shipped === 1 ? "a test" : "tests"}`] : []),
-    ...(bugs > 0 ? [`${count(bugs, "bug")} found`] : []),
+    ...(bugs > 0 ? [`${count(bugs, "bug")} flagged`] : []),
   ];
   return done.length > 0 ? `☕ While you slept: ${done.join(", ")}. Good morning.` : "☕ Good morning.";
 }
 
 export function buildReport(input: ReportInput): string {
   const night = readNight(input.events, input.target.name);
-  const c: Context = { ...input, night, status: statusOf(night.runs.at(-1)), holes: findHoles(input.props), inputs: inputsTried(input.props) };
+  const c: Context = {
+    ...input, night, status: statusOf(night.runs.at(-1)), holes: findHoles(input.props), inputs: inputsTried(input.props), bugs: sortBugs(input),
+  };
   return `${[
     header(c),
+    inOneMinute(c),
     headline(c),
     `## At a glance\n\n${atAGlance(c)}`,
     `## Bugs found\n\n${bugsFound(c)}`,
+    ...(c.knownBugs?.length ? [`## Known bugs (benchmark)\n\n${knownBugs(c, c.knownBugs)}`] : []),
     `## What we can now vouch for\n\n${vouchedFor(c)}`,
     `## Coverage holes\n\n${coverageHoles(c)}`,
     `## What we couldn't verify, and why\n\n${notVerified(c)}`,
@@ -652,9 +847,40 @@ function readVerdicts(root: string, props: Property[]): ReportInput["verdicts"] 
   return found;
 }
 
+export type GhCall = (args: string[]) => string;
+const runGh: GhCall = (args) => execFileSync("gh", args, { encoding: "utf8", timeout: 60_000, stdio: ["ignore", "pipe", "pipe"] });
+
+type IssueJson = { state?: string; stateReason?: string; labels?: { name: string }[]; comments?: { body?: string }[] };
+
+/** The label "confirmed" confirms a bug; closing it as not planned dismisses it, for the reason in the last comment. */
+export function reviewFromIssue(issue: IssueJson): Review | undefined {
+  if (issue.labels?.some(({ name }) => name.toLowerCase() === "confirmed")) return { status: "confirmed" };
+  if (issue.state !== "CLOSED" || issue.stateReason !== "NOT_PLANNED") return undefined;
+  const comment = (issue.comments?.at(-1)?.body ?? "").replace(/\s+/g, " ").trim();
+  return { status: "not a bug", reason: sentences(comment) || "closed as not planned, without a comment" };
+}
+
+/** Each bug issue's review from `gh issue view`. If gh fails, none is read, so every bug shows as awaiting review. */
+export function readReviews(repo: string, numbers: number[], gh: GhCall = runGh): NonNullable<ReportInput["reviews"]> {
+  const fork = /github\.com[/:]([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/.exec(repo)?.[1];
+  const reviews: NonNullable<ReportInput["reviews"]> = {};
+  if (!fork || numbers.length === 0) return reviews;
+  try {
+    for (const number of numbers) {
+      const json = gh(["issue", "view", String(number), "--repo", fork, "--json", "state,stateReason,labels,comments"]);
+      reviews[number] = reviewFromIssue(JSON.parse(json) as IssueJson);
+    }
+  } catch (error) {
+    const why = error instanceof Error ? clean(error.message).split("\n")[0] : "unknown error";
+    console.error(`report: could not read the bug reviews with gh, so every bug is shown as awaiting review: ${why}`);
+    return {};
+  }
+  return reviews;
+}
+
 /** Writes the report of the target's latest night and returns its path. Paths are relative to `root`, the repo root. */
-export async function writeReport(yamlPath: string, root = "."): Promise<string> {
-  const { repo } = parseTargetYaml(readFileSync(inside(join(root, "targets"), resolve(root, yamlPath)), "utf8"));
+export async function writeReport(yamlPath: string, root = ".", gh: GhCall = runGh): Promise<string> {
+  const { repo, knownBugs } = parseTargetYaml(readFileSync(inside(join(root, "targets"), resolve(root, yamlPath)), "utf8"));
   const name = basename(yamlPath).replace(/\.ya?ml$/, "");
   const runsDir = join(root, "runs");
   const statePath = join(runsDir, name, "state.json");
@@ -667,7 +893,9 @@ export async function writeReport(yamlPath: string, root = "."): Promise<string>
   if (events.length === 0) throw new Error(`no run of ${name} found in ${join(runsDir, "<date>", "events.jsonl")}`);
 
   const ships = readShips(join(root, ".np-work", "ship"));
-  const report = buildReport({ target: { name, repo }, props, events, ships, verdicts: readVerdicts(root, props), binsFirst: false });
+  const bugIssues = withOutcome({ props }, "bug").map((p) => issueNumber(issueUrl({ ships }, p))).filter((n) => n !== undefined);
+  const reviews = readReviews(repo, [...new Set(bugIssues)], gh);
+  const report = buildReport({ target: { name, repo }, props, events, ships, verdicts: readVerdicts(root, props), binsFirst: false, reviews, knownBugs });
   const path = join(root, "reports", `${stamp(new Date(events[0].at)).slice(0, 10)}-${name}.md`);
   mkdirSync(join(root, "reports"), { recursive: true });
   writeFileSync(path, report);

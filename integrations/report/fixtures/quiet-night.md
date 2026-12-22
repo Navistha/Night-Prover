@@ -5,6 +5,15 @@
 - **Duration:** 1h 55m
 - **Status:** finished
 
+> **In one minute**
+>
+> - 4 rules written
+> - 4 tests merged (gate passed)
+> - 16 of 16 planted bugs caught (100%)
+> - 0 of 0 flagged bugs confirmed
+> - 8,000 inputs tried
+> - 1h 55m unattended
+
 **All quiet: nothing broke tonight.**
 
 ## At a glance
@@ -13,8 +22,9 @@
 | --- | --- | --- |
 | Functions checked | 3 | of 3 found |
 | Rules written | 4 |  |
-| Shipped as tests | 4 | [PR #31](https://github.com/example/demo-shop/pull/31), [PR #32](https://github.com/example/demo-shop/pull/32), [PR #33](https://github.com/example/demo-shop/pull/33), [PR #34](https://github.com/example/demo-shop/pull/34) |
-| Real bugs | 0 |  |
+| Shipped as tests | 4 | PR #31–#34 |
+| Planted bugs caught | 16 of 16 | 100%, over 4 shipped rules |
+| Bugs flagged | 0 |  |
 | Couldn't verify | 0 |  |
 | Inputs tried | 8,000 |  |
 
@@ -26,10 +36,10 @@ None.
 
 | Function | Rule | Evidence | Pull request |
 | --- | --- | --- | --- |
-| `total` (shop/cart.py) | The cart total is never negative | no counterexample in 2,000 inputs | [PR #31](https://github.com/example/demo-shop/pull/31), gate passed |
-| `add_item` (shop/cart.py) | Adding an item leaves the other items alone | no counterexample in 2,000 inputs | [PR #32](https://github.com/example/demo-shop/pull/32), gate passed |
-| `vat` (shop/tax.py) | VAT is never negative | no counterexample in 2,000 inputs | [PR #33](https://github.com/example/demo-shop/pull/33), gate passed |
-| `vat` (shop/tax.py) | Twice the price gives twice the VAT | no counterexample in 2,000 inputs | [PR #34](https://github.com/example/demo-shop/pull/34), gate passed |
+| `total` (shop/cart.py) | The cart total is never negative | no counterexample in 2,000 inputs · caught 4 of 4 planted bugs | [PR #31](https://github.com/example/demo-shop/pull/31), gate passed |
+| `add_item` (shop/cart.py) | Adding an item leaves the other items alone | no counterexample in 2,000 inputs · caught 4 of 4 planted bugs | [PR #32](https://github.com/example/demo-shop/pull/32), gate passed |
+| `vat` (shop/tax.py) | VAT is never negative | no counterexample in 2,000 inputs · caught 4 of 4 planted bugs | [PR #33](https://github.com/example/demo-shop/pull/33), gate passed |
+| `vat` (shop/tax.py) | Twice the price gives twice the VAT | no counterexample in 2,000 inputs · caught 4 of 4 planted bugs | [PR #34](https://github.com/example/demo-shop/pull/34), gate passed |
 
 ## Coverage holes
 

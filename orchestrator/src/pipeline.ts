@@ -20,6 +20,7 @@ import { retryVacuity, vacuity } from "./stages/vacuity.js";
 import { shipper } from "./stages/shipper.js";
 import { reporter } from "./stages/reporter.js";
 import { syncClone } from "../../integrations/sonar/scout.js";
+import { onAiCall } from "./tirion.js";
 
 const { target: arg, hours, reserveMin, retryVacuity: retry } = parseOptions(process.argv.slice(2));
 // Only files inside the repo's targets/ folder are accepted (no ../ or absolute paths elsewhere).
@@ -44,6 +45,10 @@ const target: Target = {
 };
 
 const logger = openLog(runsRoot);
+// Every Tirion call of the Spec Writer and Triage; ship.ts runs on its own and keeps its calls in its ship records.
+onAiCall(({ stage, cost_usd, session_id }) =>
+  logger.event(stage, "ai_call", `Asked Tirion (session ${session_id || "unknown"}), estimated cost $${cost_usd.toFixed(4)}.`, { cost_usd, session_id }),
+);
 const started = Date.now();
 process.on("SIGINT", () => {
   logger.event("Pipeline", "interrupted", "Run stopped by Ctrl+C. All finished work is saved; run the same command again to resume.");

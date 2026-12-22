@@ -5,6 +5,15 @@
 - **Duration:** 5h 15m
 - **Status:** finished
 
+> **In one minute**
+>
+> - 2 rules written
+> - 2 tests merged (gate passed)
+> - 8 of 8 planted bugs caught (100%)
+> - 0 of 0 flagged bugs confirmed
+> - 16,000 inputs tried
+> - 5h 6m unattended
+
 **All quiet: nothing broke tonight.**
 
 ## At a glance
@@ -13,8 +22,9 @@
 | --- | --- | --- |
 | Functions checked | 2 | of 2 found |
 | Rules written | 2 |  |
-| Shipped as tests | 2 | [PR #41](https://github.com/example/demo-shop/pull/41), [PR #42](https://github.com/example/demo-shop/pull/42) |
-| Real bugs | 0 |  |
+| Shipped as tests | 2 | PR #41–#42 |
+| Planted bugs caught | 8 of 8 | 100%, over 2 shipped rules |
+| Bugs flagged | 0 |  |
 | Couldn't verify | 0 |  |
 | Inputs tried | 16,000 |  |
 
@@ -26,8 +36,8 @@ None.
 
 | Function | Rule | Evidence | Pull request |
 | --- | --- | --- | --- |
-| `total` (shop/cart.py) | The cart total is never negative | no counterexample in 6,000 inputs | [PR #41](https://github.com/example/demo-shop/pull/41), gate passed |
-| `vat` (shop/tax.py) | VAT is never negative | no counterexample in 6,000 inputs | [PR #42](https://github.com/example/demo-shop/pull/42), gate passed |
+| `total` (shop/cart.py) | The cart total is never negative | no counterexample in 6,000 inputs · caught 4 of 4 planted bugs | [PR #41](https://github.com/example/demo-shop/pull/41), gate passed |
+| `vat` (shop/tax.py) | VAT is never negative | no counterexample in 6,000 inputs · caught 4 of 4 planted bugs | [PR #42](https://github.com/example/demo-shop/pull/42), gate passed |
 
 ## Coverage holes
 

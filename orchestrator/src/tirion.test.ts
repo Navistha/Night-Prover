@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { askTirion, PlanLimitError, TirionTimeoutError, type RunResult } from "./tirion.js";
+import { type AiCall, askTirion, onAiCall, PlanLimitError, TirionTimeoutError, type RunResult } from "./tirion.js";
 
 // Trimmed from a real `tirion --format result-json` run.
 const OK = JSON.stringify({
@@ -33,6 +33,20 @@ test("success parses final_text, session_id and estimates cost", async () => {
     "-p", "hi", "-p", "@a.py",
     "--prompt-permission-mode", "fail-on-ask", "--format", "result-json",
     "--timeout", "60", "--cd", "/repo", "--mode", "ask",
+  ]);
+});
+
+test("each answered call is passed on with its stage, and Tirion's own cost when the JSON has one", async (t) => {
+  const calls: AiCall[] = [];
+  onAiCall((call) => calls.push(call));
+  t.after(() => onAiCall(undefined));
+  const priced = JSON.stringify({ ...JSON.parse(OK), cost: { estimated_usd_micros: 123_400 } });
+  await askTirion({ ...opts, stage: "Triage" }, fake({ code: 0, stdout: priced, stderr: "" }).run);
+  await askTirion(opts, fake({ code: 0, stdout: OK, stderr: "" }).run);
+  await assert.rejects(askTirion(opts, fake({ code: 143, stdout: "", stderr: "" }).run), TirionTimeoutError);
+  assert.deepEqual(calls, [
+    { stage: "Triage", cost_usd: 0.1234, session_id: "sess_c7233552074696f7" },
+    { stage: "unknown", cost_usd: (15573 * 4 + 4 * 20) / 1e6, session_id: "sess_c7233552074696f7" },
   ]);
 });
 

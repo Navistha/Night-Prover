@@ -44,7 +44,7 @@ Module imports: ${fn.imports.length ? fn.imports.join("; ") : "(none)"}
 
 Nearby functions: ${fn.nearby.length ? fn.nearby.join(", ") : "(none)"}
 `;
-  const { final_text } = await askTirion({ prompt, files: [], cwd, mode: "ask", timeoutS });
+  const { final_text } = await askTirion({ prompt, files: [], cwd, mode: "ask", timeoutS, stage: "SpecWriter" });
   const start = final_text.indexOf("[");
   const end = final_text.lastIndexOf("]");
   const parsed: unknown = start >= 0 && end > start ? JSON.parse(final_text.slice(start, end + 1)) : null;

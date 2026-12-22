@@ -4,13 +4,17 @@ import { dirname, join } from "node:path";
 import { stamp } from "../../../orchestrator/src/log/log.js";
 import type { ReportInput } from "../report.js";
 
-export async function writeNight(root: string, { target, props, events, ships, verdicts }: ReportInput): Promise<void> {
+export async function writeNight(root: string, { target, props, events, ships, verdicts, knownBugs = [] }: ReportInput): Promise<void> {
   const file = (...parts: string[]) => {
     const path = join(root, ...parts);
     mkdirSync(dirname(path), { recursive: true });
     return path;
   };
-  writeFileSync(file("targets", `${target.name}.yaml`), `repo: ${target.repo}\nsonar_organization: example\nsonar_project_key: example\n`);
+  const known = knownBugs.map((bug) => `  - { function: ${bug.function}, description: "${bug.description}" }\n`).join("");
+  writeFileSync(
+    file("targets", `${target.name}.yaml`),
+    `repo: ${target.repo}\nsonar_organization: example\nsonar_project_key: example\n${known ? `known_bugs:\n${known}` : ""}`,
+  );
 
   const { openState } = await import("../../../orchestrator/src/state/store.js"); // not static, as in report.ts
   const state = await openState(file("runs", target.name, "state.json"), target.name);

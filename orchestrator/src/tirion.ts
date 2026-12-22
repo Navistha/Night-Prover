@@ -33,8 +33,17 @@ const defaultRunner: Runner = (args) =>
     p.on("close", (code) => resolve({ code: code ?? 1, stdout, stderr }));
   });
 
+/** One answered Tirion call. cost_usd is Tirion's own estimate from its result JSON, else one from the tokens. */
+export type AiCall = { stage: string; cost_usd: number; session_id: string };
+let aiCallListener: ((call: AiCall) => void) | undefined;
+
+/** The pipeline logs each call as an "ai_call" run event, so the morning report can count them per stage. */
+export function onAiCall(listener: ((call: AiCall) => void) | undefined): void {
+  aiCallListener = listener;
+}
+
 export async function askTirion(
-  opts: { prompt: string; files: string[]; cwd: string; mode: string; timeoutS: number },
+  opts: { prompt: string; files: string[]; cwd: string; mode: string; timeoutS: number; stage?: string },
   run: Runner = defaultRunner,
 ): Promise<{ final_text: string; session_id: string; estimated_cost: number }> {
   // A prompt starting with "@" would be read as a file path; "@@" makes it literal.
@@ -62,5 +71,8 @@ export async function askTirion(
   const usage = out.usage?.session ?? {};
   const price = PRICE_PER_MTOK[out.effective_model] ?? DEFAULT_PRICE;
   const estimated_cost = ((usage.input_tokens ?? 0) * price.input + (usage.output_tokens ?? 0) * price.output) / 1e6;
+  const micros = out.cost?.estimated_usd_micros;
+  const cost_usd = typeof micros === "number" ? micros / 1e6 : estimated_cost;
+  aiCallListener?.({ stage: opts.stage ?? "unknown", cost_usd, session_id: out.session_id ?? "" });
   return { final_text: out.final_text ?? "", session_id: out.session_id ?? "", estimated_cost };
 }

@@ -8,3 +8,8 @@ include:
 exclude:
   - finetune/
   - data/
+# The report's benchmark: bugs we know are in the fork. The agents never see this list.
+known_bugs:
+  - { function: strategy/risk.py::apply_stop_loss, description: "stop-loss re-arms the next day" }
+  - { function: paper_trading/simulator.py::run_paper_trading, description: "paper trader uses tomorrow's price (lookahead)" }
+  - { function: rag/ingest.py::chunk_text, description: "loops forever when overlap >= size" }

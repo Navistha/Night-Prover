@@ -5,6 +5,15 @@
 - **Duration:** 2h 5m
 - **Status:** stopped early (stopped by hand with Ctrl+C)
 
+> **In one minute**
+>
+> - 6 rules written
+> - 0 tests merged (gate passed)
+> - planted bugs caught: none, no rule was shipped
+> - 0 of 0 flagged bugs confirmed
+> - 4,000 inputs tried
+> - 43m unattended
+
 **Nothing broke, but the work is not finished: 6 of 6 rules still need checking.**
 
 ## At a glance
@@ -14,7 +23,8 @@
 | Functions checked | 1 | of 3 found |
 | Rules written | 6 |  |
 | Shipped as tests | 0 |  |
-| Real bugs | 0 |  |
+| Planted bugs caught | none | no rule was shipped |
+| Bugs flagged | 0 |  |
 | Couldn't verify | 0 |  |
 | Still in progress | 6 |  |
 | Inputs tried | 4,000 |  |
