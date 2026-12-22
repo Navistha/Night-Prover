@@ -29,6 +29,7 @@ import functools
 import gc
 import inspect
 import sys
+import types
 from pathlib import Path
 
 # Relative to this file: mutmut runs a copy of it that sits next to the mutated code.
@@ -48,9 +49,31 @@ def forget_cached_results():
                 f.cache_clear()
 
 
+def _calls(f):
+    def call(*args, **kwargs):
+        return f(*args, **kwargs)
+    return call
+
+
+def module_globals(f):
+    # mutmut replaces a mutated function with a wrapper defined in mutmut's own module, so a check that
+    # reaches the target's module through `f.__globals__` (to swap a collaborator, say) would get mutmut's.
+    # Give it a wrapper that calls mutmut's, so mutants still run, but has the target module's globals.
+    module = sys.modules.get(getattr(f, "__module__", None) or "")
+    file = getattr(module, "__file__", None)
+    if not isinstance(f, types.FunctionType) or not file or f.__globals__ is vars(module):
+        return f
+    if root not in Path(file).resolve().parents:
+        return f
+    call = types.FunctionType(_calls(None).__code__, vars(module), f.__name__, None, (types.CellType(f),))
+    return functools.update_wrapper(call, f)
+
+
 ns = {{}}
 exec({strategy!r}, ns)
 exec({check!r}, ns)
+for _name, _value in list(ns.items()):
+    ns[_name] = module_globals(_value)
 # Same inputs on every run, so a mutant's result and a rerun's result are reproducible.
 test_property = settings(max_examples={examples}, deadline=None, database=None, derandomize=True)(
     given(**ns["strategies"])(ns["check"])
@@ -132,7 +155,9 @@ def count_mutants(wt: Path, path: str, mangled: str, deadline: float) -> tuple[i
     done = run([*MUTMUT, "run", pattern], wt, deadline - time.monotonic())
     output = done.stdout + done.stderr
     if done.returncode != 0 and "could not find any test case for any mutant" not in output:
-        raise RuntimeError(f"mutmut run failed (exit {done.returncode}):\n{output[-1500:]}")
+        # Last line: the orchestrator quotes it as the reason.
+        why = "\nthe property fails on the unmutated code under mutmut, so no planted bug was tried" if "failed to collect stats" in output else ""
+        raise RuntimeError(f"mutmut run failed (exit {done.returncode}):\n{output[-1500:]}{why}")
     listing = run([*MUTMUT, "results", "--all", "true"], wt, deadline - time.monotonic())
     statuses = re.findall(rf"^\s*{re.escape(module)}\.{re.escape(mangled)}__mutmut_\d+: (.+?)\s*$", listing.stdout, re.M)
     return sum(s in CAUGHT for s in statuses), len(statuses)

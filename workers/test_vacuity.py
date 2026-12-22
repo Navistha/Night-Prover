@@ -117,5 +117,46 @@ def test_vacuity_checks_methods_and_decorated_functions(make_target, name, call,
     assert (wt / "np_demo" / "maths.py").read_text(encoding="utf-8") == CODE
 
 
+GLOBALS_CODE = '''\
+def helper():
+    return 1
+
+
+def total(x):
+    return x + helper()
+'''
+
+
+def test_vacuity_keeps_the_target_modules_globals(make_target):  # noqa: F811
+    # mutmut wraps the target in a function from its own module; a check that swaps a collaborator
+    # through `target.__globals__` must still reach the target's module, as it does in the prover.
+    target, work = make_target(".", "", code=GLOBALS_CODE)
+    check = (
+        "from np_demo.maths import total\n\n"
+        "def check(x):\n"
+        "    g = total.__globals__\n"
+        "    old = g['helper']\n"
+        "    g['helper'] = lambda: 10\n"
+        "    try:\n"
+        "        assert total(x) == x + 10\n"
+        "    finally:\n"
+        "        g['helper'] = old\n"
+    )
+    prop = {
+        "id": "np_demo.maths.total#adds-helper",
+        "target": "np_demo/maths.py::total",
+        "strategy": "from hypothesis import strategies as st\nstrategies = {'x': st.integers()}\n",
+        "check": check,
+        "bins": [],
+    }
+    job = {
+        "job_id": "globals", "property": prop, "round": 1, "budget": {"max_examples": 20, "timeout_s": 300},
+        "target": str(target), "work_dir": str(work),
+    }
+    checked = vacuity.run_job(job)
+    assert checked["status"] == "VACUITY_CHECKED", checked["error"]
+    assert checked["mutants_killed"] > 0
+
+
 def test_matplotlib_is_stubbed_by_default():
     assert "matplotlib" in sandbox.DEFAULT_STUBS
