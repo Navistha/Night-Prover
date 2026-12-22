@@ -31,7 +31,9 @@ const GATE_URL = "https://sonarcloud.io/api/qualitygates/project_status";
 const GATE_POLL_MS = 30_000;
 const GATE_TIMEOUT_MS = 15 * 60_000;
 const WINDOWS = process.platform === "win32";
-const PY_VERSION = "-3.11"; // for the py launcher
+// Python 3.11: the py launcher on Windows, python3.11 elsewhere (macOS, Linux).
+const PY: [string, ...string[]] = WINDOWS ? ["py", "-3.11"] : ["python3.11"];
+const PY_NAME = PY.join(" ");
 const PACKAGES = ["pytest", "hypothesis", "pandas", "numpy"];
 
 export interface ShipRecord {
@@ -202,7 +204,7 @@ function pythonPrints(command: string, args: string[], code: string): string | u
 }
 
 /**
- * Makes sure .np-work/venv was built by `py -3.11` and has the packages, and
+ * Makes sure .np-work/venv was built by Python 3.11 (see PY) and has the packages, and
  * returns its Python. A venv from any other interpreter is deleted and rebuilt.
  */
 export function ensureVenv(): string {
@@ -212,15 +214,15 @@ export function ensureVenv(): string {
 
   // In a venv, base_prefix is the install it was created from. Checked before anything is deleted.
   const origin = "import os, sys; print(os.path.normcase(os.path.realpath(sys.base_prefix)))";
-  const wanted = pythonPrints("py", [PY_VERSION], origin);
-  if (!wanted) throw new Error(`\`py ${PY_VERSION}\` does not run; \`py -0p\` lists the Pythons it can find`);
+  const wanted = pythonPrints(PY[0], PY.slice(1), origin);
+  if (!wanted) throw new Error(`\`${PY_NAME}\` does not run${WINDOWS ? "; `py -0p` lists the Pythons it can find" : ""}`);
   if (pythonPrints(python, [], origin) !== wanted) {
     if (existsSync(venv)) {
-      console.error(`Deleting ${venv}: it was not built by py ${PY_VERSION}`);
+      console.error(`Deleting ${venv}: it was not built by ${PY_NAME}`);
       rmSync(venv, { recursive: true, force: true, maxRetries: 3 });
     }
-    console.error(`Creating ${venv} with py ${PY_VERSION}`);
-    execFileSync("py", [PY_VERSION, "-m", "venv", venv], { stdio });
+    console.error(`Creating ${venv} with ${PY_NAME}`);
+    execFileSync(PY[0], [...PY.slice(1), "-m", "venv", venv], { stdio });
   }
 
   const ready = `import ${PACKAGES.join(", ")}; print("ok")`;
@@ -685,15 +687,27 @@ function readVerdict(path: string): BugVerdict {
 /**
  * The failing input as Python expressions by argument name. JSON only has lists and objects, so the
  * property's strategy tells which of them have to be a Series, DataFrame, array, tuple or set again.
+ * The prover saves an int past 2**53 as its digits in a string (JSON.parse would round it); a digit string
+ * that the counterexample's repr (input_repr, which Triage adds to the verdict) shows unquoted was such an int,
+ * and becomes one again.
  */
-function pythonInputs(python: string, clone: string, property: Property, verdict: BugVerdict, pythonPath: string): [string, string][] {
+export function pythonInputs(python: string, clone: string, property: Property, verdict: BugVerdict, pythonPath: string): [string, string][] {
   const code = [
-    "import json, sys",
+    "import json, re, sys",
     "sys.path[:0] = sys.argv[1:]",
     "given = json.loads(sys.stdin.buffer.read())",
     "import numpy as np, pandas as pd",
     "from hypothesis import find, settings",
-    "inputs = json.loads(given['verdict'])['failing_input']",
+    "def restore(value):",
+    String.raw`    if isinstance(value, str) and re.fullmatch(r'-?\d+', value) and abs(int(value)) > 2**53:`,
+    String.raw`        if re.search(r'(?<![\w\'"])' + re.escape(value) + r'(?![\w\'".])', given['repr']):`,
+    "            return int(value)",
+    "    if isinstance(value, list):",
+    "        return [restore(v) for v in value]",
+    "    if isinstance(value, dict):",
+    "        return {k: restore(v) for k, v in value.items()}",
+    "    return value",
+    "inputs = {name: restore(value) for name, value in json.loads(given['verdict'])['failing_input'].items()}",
     "ns = {}",
     "exec(given['strategy'], ns)",
     "strategies = ns['strategies']",
@@ -716,7 +730,7 @@ function pythonInputs(python: string, clone: string, property: Property, verdict
     output = execFileSync(python, ["-I", "-B", "-c", code, ...importPaths(clone, pythonPath)], {
       cwd: clone,
       env: pythonEnv(),
-      input: JSON.stringify({ strategy: property.strategy, verdict: verdict.json }),
+      input: JSON.stringify({ strategy: property.strategy, verdict: verdict.json, repr: typeof verdict.input_repr === "string" ? verdict.input_repr : "" }),
       encoding: "utf8",
       timeout: 120_000,
       stdio: ["pipe", "pipe", "inherit"],

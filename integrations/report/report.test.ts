@@ -9,6 +9,7 @@ import { badNight } from "./fixtures/bad-night.js";
 import { at, event, issueUrl, prUrl, runEnd, runStart, TARGET } from "./fixtures/build.js";
 import { busyNight } from "./fixtures/busy-night.js";
 import { quietNight } from "./fixtures/quiet-night.js";
+import { rerunNight } from "./fixtures/rerun-night.js";
 import { writeNight } from "./fixtures/write-night.js";
 import { buildReport, latestEvents, type ReportInput, writeReport } from "./report.js";
 
@@ -218,7 +219,7 @@ test("bug headline: simple claims say what goes wrong, others are quoted", () =>
 });
 
 test("the rendered fixtures are up to date (if not, run fixtures/render.ts)", () => {
-  for (const [name, night] of Object.entries({ "bad-night": badNight, "busy-night": busyNight, "quiet-night": quietNight })) {
+  for (const [name, night] of Object.entries({ "bad-night": badNight, "busy-night": busyNight, "quiet-night": quietNight, "rerun-night": rerunNight })) {
     const saved = readFileSync(new URL(`./fixtures/${name}.md`, import.meta.url), "utf8").replaceAll("\r\n", "\n");
     assert.equal(saved, buildReport(night), name);
   }
@@ -299,6 +300,20 @@ test("latest events: an old crash is left out once a clean run has followed it",
   assert.deepEqual(latestEvents(old, TARGET.name), old); // the same night: the clean run resumed the crashed one
   assert.deepEqual(latestEvents([...old, ...cleanRun(0)], TARGET.name), cleanRun(0));
   assert.deepEqual(latestEvents([...old, ...crashedRun(0)], TARGET.name), crashedRun(0));
+});
+
+test("latest events: a rerun soon after a clean run belongs to the same night", () => {
+  const md = buildReport({ ...rerunNight, events: latestEvents([...cleanRun(-DAY), ...rerunNight.events], TARGET.name) });
+  assert.deepEqual(latestEvents([...cleanRun(-DAY), ...rerunNight.events], TARGET.name), rerunNight.events);
+  assert.match(md, /\*\*Duration:\*\* 5h 15m\n/);
+  const log = section(md, "Night shift log");
+  assert.ok(log.includes("**Hours unattended:** 5h 6m (time the pipeline was running, in 2 runs)"));
+  assert.ok(log.includes("**Deeper rounds:** 2\n"));
+
+  // Up to 3 hours apart is one night; more is the next one.
+  assert.deepEqual(latestEvents([...cleanRun(0), ...cleanRun(5 + 180)], TARGET.name), [...cleanRun(0), ...cleanRun(5 + 180)]);
+  assert.deepEqual(latestEvents([...cleanRun(0), ...cleanRun(5 + 181)], TARGET.name), cleanRun(5 + 181));
+  assert.deepEqual(latestEvents([...cleanRun(0), ...crashedRun(5 + 181), ...cleanRun(5 + 200)], TARGET.name), [...crashedRun(5 + 181), ...cleanRun(5 + 200)]);
 });
 
 test("latest events: runs on other targets do not count", () => {

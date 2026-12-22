@@ -8,7 +8,9 @@ export type Counterexample = {
 };
 
 export type Verdict =
-  | { verdict: "REAL_BUG"; explanation: string; failing_input: Record<string, unknown> }
+  // input_repr: the prover's repr of the counterexample, added by the orchestrator, not the agent. ship.ts uses it to
+  // tell an int past 2**53 (saved as a digit string, which JSON.parse would round) from a real string.
+  | { verdict: "REAL_BUG"; explanation: string; failing_input: Record<string, unknown>; input_repr?: string }
   | { verdict: "WRONG_PROPERTY"; what_was_wrong: string; corrected_property: Property }
   | { verdict: "UNSURE"; reason: string };
 
