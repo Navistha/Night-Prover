@@ -321,6 +321,7 @@ test("why it matters: whole sentences up to 300 characters, never stopping insid
   assert.equal(why(`The user's total isn't kept. ${"B".repeat(290)}.`), "The user's total isn't kept.");
   assert.equal(why(`It fails (${"word ".repeat(70)}end) and then more.`), "It fails...");
   assert.equal(why(`It fails "${"x".repeat(320)}" here.`), "It fails...");
+  assert.equal(why(`It fails, ; : (${"word ".repeat(70)}end) and then more.`), "It fails..."); // trailing , ; : and spaces go
 });
 
 test("shipped PRs as a range: gaps and a single PR", () => {

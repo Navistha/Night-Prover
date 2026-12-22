@@ -130,7 +130,18 @@ function sentences(text: string): string {
     words = next;
     if (isClosed(words)) start = words;
   }
-  return start ? `${start.replace(/[\s,;:.]+$/, "")}...` : "";
+  return start ? `${trimEndPunctuation(start)}...` : "";
+}
+
+/** `text` without trailing whitespace and , ; : . characters. A loop, not a regex, so no backtracking is possible. */
+function trimEndPunctuation(text: string): string {
+  let end = text.length;
+  while (end > 0) {
+    const char = text[end - 1];
+    if (!",;:.".includes(char) && char.trim() !== "") break; // trim() removes exactly what \s matches
+    end -= 1;
+  }
+  return text.slice(0, end);
 }
 
 // --- Properties ------------------------------------------------------------
