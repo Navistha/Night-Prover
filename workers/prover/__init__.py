@@ -25,9 +25,15 @@ def safe_name(s: str) -> str:
 
 
 def to_json(value):
-    """A JSON value equal to `value` where JSON can hold it, else its repr string."""
-    if value is None or isinstance(value, (bool, int, str)):
+    """A JSON value equal to `value` where JSON can hold it, else its repr string.
+
+    An int past 2**53 is a string too: the orchestrator's JSON.parse would round it, or make it Infinity
+    (written back as null).
+    """
+    if value is None or isinstance(value, (bool, str)):
         return value
+    if isinstance(value, int):
+        return repr(value) if abs(value) > 2**53 else value
     if isinstance(value, float):
         return value if math.isfinite(value) else repr(value)
     if isinstance(value, (list, tuple)):

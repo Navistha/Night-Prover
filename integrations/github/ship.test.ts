@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { git, importName, parseTargetYaml } from "../sonar/scout.ts";
-import { addWorktree, importPaths, issueBody, measureCoverage, readProperty, runPytest, setAsideTest, testFromReply } from "./ship.ts";
+import { addWorktree, importPaths, issueBody, measureCoverage, pythonInputs, readProperty, runPytest, setAsideTest, testFromReply } from "./ship.ts";
 
 const yaml = (extra = "") => `repo: https://github.com/o/r\nsonar_organization: o\nsonar_project_key: k\n${extra}`;
 const CHECK = "from np_demo.maths import double\n\ndef check(x):\n    assert double(x) == x + x\n";
@@ -119,6 +119,32 @@ function hasPytest(): boolean {
     return false;
   }
 }
+
+function hasIssuePackages(): boolean {
+  try {
+    execFileSync(python, ["-c", "import hypothesis, numpy, pandas"], { stdio: "ignore" });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+test("issue inputs: a 10**309 counterexample saved as digits is an int again, a digit string stays a string", { skip: !hasIssuePackages() && "no Python with hypothesis, numpy and pandas" }, (t) => {
+  const root = mkdtempSync(join(tmpdir(), "np-inputs-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const huge = `1${"0".repeat(309)}`; // what workers/prover to_json saves for 10**309
+  const inputsFor = (strategy: string, value: unknown, repr: string) => {
+    const saved = { verdict: "REAL_BUG" as const, explanation: "e", failing_input: { x: value }, input_repr: repr }; // as triage.ts saves it
+    const p = { ...property, strategy: `from hypothesis import strategies as st\nstrategies = {'x': ${strategy}}\n` };
+    return pythonInputs(python, root, p, { ...saved, json: JSON.stringify(saved) }, ".");
+  };
+  assert.deepEqual(inputsFor("st.integers()", huge, `{'x': ${huge}}`), [["x", huge]]);
+  assert.deepEqual(inputsFor("st.integers()", `-${huge}`, `{'x': -${huge}}`), [["x", `-${huge}`]]);
+  assert.deepEqual(inputsFor("st.lists(st.integers())", [huge, 1], `{'x': [${huge}, 1]}`), [["x", `[${huge}, 1]`]]);
+  assert.deepEqual(inputsFor("st.text()", huge, `{'x': '${huge}'}`), [["x", `'${huge}'`]]);
+  assert.deepEqual(inputsFor("st.text()", "12", "{'x': '12'}"), [["x", "'12'"]]);
+  assert.deepEqual(inputsFor("st.integers()", huge, ""), [["x", `'${huge}'`]]); // a verdict saved before input_repr: as before
+});
 
 test("pytest and the coverage run import code from src/", { skip: !hasPytest() && "no Python with pytest and hypothesis" }, async (t) => {
   const root = mkdtempSync(join(tmpdir(), "np-ship-"));

@@ -51,7 +51,16 @@ test("REAL_BUG: stays BROKEN, verdict.json saved for the shipper", async () => {
   assert.equal(p.state, "BROKEN");
   assert.equal(p.history.at(-1)?.note, "REAL_BUG: f returns x + 1");
   assert.ok(triaged(p));
-  assert.deepEqual(JSON.parse(readFileSync(join(root, p.verdict_path!), "utf8")), BUG);
+  assert.deepEqual(JSON.parse(readFileSync(join(root, p.verdict_path!), "utf8")), { ...BUG, input_repr: "x=1" });
+});
+
+test("REAL_BUG: the verdict keeps the repr of a 10**309 counterexample, which the prover saved as digits", async () => {
+  const huge = `1${"0".repeat(309)}`;
+  const counterexample = { input: { x: huge }, error: "AssertionError", repr: `{'x': ${huge}}` };
+  const p = await triage({ ...prop, counterexample }, "", "/c", noLog, fake({ ...BUG, failing_input: { x: huge } }).ask, workDir());
+  const saved = JSON.parse(readFileSync(join(root, p.verdict_path!), "utf8"));
+  assert.deepEqual(saved.failing_input, { x: huge });
+  assert.equal(saved.input_repr, `{'x': ${huge}}`);
 });
 
 test("UNSURE: stays BROKEN, no verdict_path, so it is not filed", async () => {

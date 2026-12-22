@@ -236,14 +236,23 @@ function runsOf(events: RunEvent[], target: string): Run[] {
   return runs.filter(([first]) => first.event !== "run_start" || first.target === target);
 }
 
+/** Runs this close together belong to one night, also when the earlier one finished cleanly (say, a ship-only rerun). */
+const SAME_NIGHT_MS = 3 * 60 * 60_000;
+
 /**
- * The events of the target's latest night: its most recent run, and the crashed or stopped runs just before it.
- * It starts at the first run after the last run_end that came before the most recent run_start.
+ * The events of the target's latest night: its most recent run, and going back from it, each earlier run that
+ * crashed or was stopped, or that ended at most 3 hours before the next run started.
  */
 export function latestEvents(events: RunEvent[], target: string): RunEvent[] {
   const runs = runsOf(events, target).filter(([first]) => first.event === "run_start");
-  const lastEnded = runs.slice(0, -1).findLastIndex((run) => run.some(({ event }) => event === "run_end"));
-  return runs.slice(lastEnded + 1).flat();
+  let first = runs.length - 1;
+  while (first > 0) {
+    const before = runs[first - 1];
+    const finished = before.some(({ event }) => event === "run_end");
+    if (finished && ms(runs[first][0].at) - ms(before[before.length - 1].at) > SAME_NIGHT_MS) break;
+    first--;
+  }
+  return runs.slice(Math.max(first, 0)).flat();
 }
 
 function readNight(events: RunEvent[], target: string): Night {

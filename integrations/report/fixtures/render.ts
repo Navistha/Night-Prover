@@ -5,9 +5,10 @@ import { buildReport } from "../report.js";
 import { badNight } from "./bad-night.js";
 import { busyNight } from "./busy-night.js";
 import { quietNight } from "./quiet-night.js";
+import { rerunNight } from "./rerun-night.js";
 
 process.env.TZ = "Asia/Kolkata"; // reports show local time; the files must not depend on the machine
 
-for (const [name, night] of Object.entries({ "bad-night": badNight, "busy-night": busyNight, "quiet-night": quietNight })) {
+for (const [name, night] of Object.entries({ "bad-night": badNight, "busy-night": busyNight, "quiet-night": quietNight, "rerun-night": rerunNight })) {
   writeFileSync(new URL(`./${name}.md`, import.meta.url), buildReport(night));
 }

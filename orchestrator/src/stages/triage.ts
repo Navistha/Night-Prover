@@ -61,6 +61,7 @@ export async function triage(
         return move(p, "BROKEN", `UNSURE: triage could not decide: ${firstLine(e2)}`);
       }
     }
+    if (v.verdict === "REAL_BUG" && p.counterexample?.repr) v = { ...v, input_repr: p.counterexample.repr };
     saveJson(workDir, "verdicts", jobId(p), v);
   }
 
