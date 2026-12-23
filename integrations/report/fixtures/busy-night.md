@@ -5,6 +5,8 @@
 - **Duration:** 5h 10m
 - **Status:** finished
 
+☀️ Good morning. While you slept: 21,173 inputs tried, 5 rules turned into tests, 1 bug confirmed (1 awaiting review).
+
 > **In one minute**
 >
 > **1 confirmed bug tonight:** `apply_discount`, plus 1 more awaiting review.
@@ -64,7 +66,7 @@ A known bug counts as found when a bug was flagged on its function and not dismi
 | `add_item` (shop/cart.py) | 1 | 2,000 | 17 of 18 (94%) | [PR #22](https://github.com/example/demo-shop/pull/22) |
 | `round_price` (shop/pricing.py) | 1 | 4,012 | 17 of 18 (94%) | [PR #23](https://github.com/example/demo-shop/pull/23) |
 | `slugify` (shop/text.py) | 2 (1 proven) | 4,000 | 34 of 36 (94%) | PR #24–#25 |
-| `vat` (shop/tax.py) | 1 | 2,000 | 17 of 18 (94%) | 1 PR not opened yet |
+| `vat` (shop/tax.py) | 1 | 2,000 | 17 of 18 (94%) | not shipped yet |
 
 <details><summary>All 6 rules, one per line</summary>
 
@@ -75,7 +77,7 @@ A known bug counts as found when a bug was flagged on its function and not dismi
 | `round_price` (shop/pricing.py) | A rounded price has at most two decimals | no counterexample in 4,000 inputs · caught 17 of 18 planted bugs | [PR #23](https://github.com/example/demo-shop/pull/23), gate passed |
 | `slugify` (shop/text.py) | Making a slug of a slug changes nothing | proven (CrossHair, every path checked) · caught 17 of 18 planted bugs | [PR #24](https://github.com/example/demo-shop/pull/24), gate passed |
 | `slugify` (shop/text.py) | A slug only has letters, digits and dashes | no counterexample in 2,000 inputs · caught 17 of 18 planted bugs | [PR #25](https://github.com/example/demo-shop/pull/25), gate passed |
-| `vat` (shop/tax.py) | VAT is never negative | no counterexample in 2,000 inputs · caught 17 of 18 planted bugs | PR not opened: Tirion failed; it is tried again on the next run |
+| `vat` (shop/tax.py) | VAT is never negative | no counterexample in 2,000 inputs · caught 17 of 18 planted bugs | — |
 
 </details>
 
@@ -88,7 +90,7 @@ A rule that can't fail proves nothing, so it isn't shipped.
 ## What we couldn't verify
 
 - The Prover ran out of time after 300 seconds (1 rule, `vat`)
-- The 'emoji' package isn't installed in the test environment (1 rule, `truncate`)
+- **Missing module `emoji`** in the test environment (1 rule, `truncate`). Not a bug in the code or the rule. Fix: install it in the run's Python (`.np-work/venv`: pip install emoji), remove it from the target's stubs if it is stubbed, then rerun with --retry-vacuity.
 - Its test gave different results on reruns of unchanged code (1 rule, `truncate`)
 - Sonar's quality gate failed: test coverage on new code was 61% (Sonar needs 80%) (1 rule, `reserve`)
 - Triage couldn't tell whether the code or the rule is wrong (1 rule, `total`)
@@ -123,4 +125,4 @@ The rules passed, but never on these kinds of input, so treat those cases as unt
 - **Estimated AI cost:** $1.35 for the Spec Writer, $0.60 for Triage, $1.90 for the Shipper, $3.85 in all (covered by the plan, billed $0); cost not recorded for 1 of 8 rules
 - **Plan-limit pauses:** 0
 
-☕ While you slept: 21,173 inputs tried, 5 rules turned into tests, 2 bugs flagged. Good morning.
+☕ While you slept: 21,173 inputs tried, 5 rules turned into tests, 2 bugs flagged. Have a good day.

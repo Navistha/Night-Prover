@@ -281,8 +281,10 @@ function crashInWords(error: string): string {
   return worker ? `the ${worker} worker failed to run` : "unexpected error, see run.log";
 }
 
-const missingPackage = (note: string) =>
-  /^the prover failed twice: /.test(note) ? /No module named '?([\w.]+)/i.exec(note)?.[1] : undefined;
+/** The Python module an error names as missing: "No module named 'x'" (also lowercase or unquoted, as ImportError writes it). */
+const missingModule = (text: string) => /No module named '?([\w.]+)/i.exec(text)?.[1];
+
+const missingPackage = (note: string) => (/^the prover failed twice: /.test(note) ? missingModule(note) : undefined);
 
 /** Why a prover round was inconclusive, from the notes orchestrator/src/stages/prover.ts writes, without its numbers. */
 function inconclusiveReason(note: string): string {
@@ -673,15 +675,67 @@ function explanationOf(p: Property, verdict: BugVerdict | undefined): string {
   return plain(verdict?.explanation ?? note);
 }
 
-// A sentence that only says what the function promises, without what it does instead.
-const ONLY_PROMISE = /\b(?:promises?|documents?|docstring says|is supposed to|should)\b/i;
-const WHAT_INSTEAD = /\b(?:but|instead|yet|however|although)\b/i;
+// A sentence that says what the function does wrong.
+const POINTS_AT_FAULT = /\b(?:returns|raises|instead of|but the function)\b|->/i;
 
-/** The first one or two sentences of Triage's explanation that say what goes wrong, skipping one that only restates the promise. */
+/**
+ * Whether `text` can start a sentence: a capital, a digit or code; a lowercase word only if it is a name from the
+ * code (the function, an argument, or an identifier with "_" or a call). A quote mark or another lowercase word
+ * means it is the rest of a sentence that was cut too early, say after "e.g.".
+ */
+function startsSentence(text: string, names: Set<string>): boolean {
+  const start = text.trimStart();
+  if (/^[A-Z0-9`]/.test(start)) return true;
+  const word = /^\w+/.exec(start)?.[0];
+  if (!word) return false; // a quote mark, a parenthesis, punctuation
+  return names.has(word) || word.includes("_") || start.startsWith(`${word}(`);
+}
+
+/** The explanation's sentences, never split inside a quote or parenthesis, nor before a lowercase continuation. */
+function wholeSentences(text: string, names: Set<string>): string[] {
+  const out: string[] = [];
+  for (const segment of sentencesOf(text)) {
+    const last = out.length - 1;
+    if (last >= 0 && (!isClosed(out[last]) || !startsSentence(segment, names))) out[last] += segment;
+    else out.push(segment);
+  }
+  return out.map((sentence) => sentence.trim()).filter(Boolean);
+}
+
+/** Whether `sentence` names `value` as a whole token: "101" is in "for 101%" but not in "1010". No regex, so no backtracking. */
+function mentions(sentence: string, value: string): boolean {
+  const isWord = (char: string | undefined) => char !== undefined && /\w/.test(char);
+  for (let at = sentence.indexOf(value); at >= 0; at = sentence.indexOf(value, at + 1)) {
+    const before = sentence[at - 1];
+    if (!isWord(before) && before !== "." && !isWord(sentence[at + value.length])) return true;
+  }
+  return false;
+}
+
+const valuesOf = (input: Record<string, unknown>) =>
+  Object.values(input).flatMap((value) => {
+    const text = typeof value === "string" ? value : (JSON.stringify(value) ?? "");
+    return text.trim() && text.length <= 60 ? [text] : [];
+  });
+
+/**
+ * One or two whole sentences of Triage's explanation, at most MAX_WRONG characters, starting at the first that says
+ * what goes wrong ("returns", "raises", ...), else the first that names the failing input's values, else the first.
+ */
 function whatGoesWrong(p: Property, verdict: BugVerdict | undefined): string {
-  const all = sentencesOf(explanationOf(p, verdict));
-  const skip = all.length > 1 && ONLY_PROMISE.test(all[0]) && !WHAT_INSTEAD.test(all[0]) ? 1 : 0;
-  return sentences(all.slice(skip).join(""), MAX_WRONG, 2) || MISSING;
+  const input = verdict?.failing_input ?? p.counterexample?.input ?? {};
+  const names = new Set([...(p.target.split("::")[1] ?? "").split("."), ...Object.keys(input)].filter(Boolean));
+  const all = wholeSentences(explanationOf(p, verdict), names);
+  const usable = all.flatMap((sentence, index) => (startsSentence(sentence, names) && isClosed(sentence) ? [index] : []));
+  const values = valuesOf(input);
+  const pick = usable.find((index) => POINTS_AT_FAULT.test(all[index]))
+    ?? usable.find((index) => values.some((value) => mentions(all[index], value)))
+    ?? usable[0];
+  if (pick === undefined) return MISSING;
+  const first = all[pick];
+  if (first.length > MAX_WRONG) return sentences(first, MAX_WRONG, 1) || MISSING;
+  const both = usable.includes(pick + 1) ? `${first} ${all[pick + 1]}` : "";
+  return both && both.length <= MAX_WRONG ? both : first;
 }
 
 /** One card per bug, with the bugs of a function together. Bugs a review dismissed are only listed at the end. */
@@ -729,7 +783,7 @@ function evidence(p: Property): string {
 function pullRequest(c: Context, p: Property): string {
   const ship = shipOf(c, p);
   const pr = prLink(c, p);
-  if (!pr) return /^Tirion\b/.test(ship?.reason ?? "") ? "PR not opened: Tirion failed; it is tried again on the next run" : "PR not opened yet";
+  if (!pr) return "—";
   const gates = { OK: "gate passed", ERROR: "gate failed", NO_RESULT: "no gate result yet" };
   const noted = lastNote(p).startsWith("quality gate passed") ? gates.OK : `gate result ${MISSING}`;
   return `${pr}, ${ship?.gate ? gates[ship.gate.status] : noted}`;
@@ -746,7 +800,8 @@ function prRange(c: Context, rules: Property[]): string {
 
 function testsOf(c: Context, rules: Property[]): string {
   const without = rules.filter((p) => !/\/pull\/\d+$/.test(prUrl(c, p) ?? "")).length;
-  return [prRange(c, rules), without > 0 ? `${num(without)} PR not opened yet` : ""].filter(Boolean).join("; ");
+  if (without === rules.length) return "not shipped yet";
+  return [prRange(c, rules), without > 0 ? `${num(without)} not shipped yet` : ""].filter(Boolean).join("; ");
 }
 
 /** One row per function, then every rule in a closed details block. */
@@ -844,6 +899,15 @@ function groupReason(c: Context, p: Property): string {
 
 const ORDER: Outcome[] = ["inconclusive", "flaky", "gate", "unsure", "rewriteLimit", "otherRejected", "held", "unfinished"];
 
+/** The top-level module a rule's error says is missing, from its last note or its last prover round. */
+const moduleOf = (p: Property) => (missingModule(lastNote(p)) ?? missingModule(attacksOf(p).at(-1)?.note ?? ""))?.split(".")[0];
+const MODULE_KEY = "\u0000module:"; // a group key no reason in words can start with
+
+const missingModuleLine = (module: string, rules: Property[]) =>
+  `**Missing module \`${module}\`** in the test environment (${count(rules.length, "rule")}, ${functionsOf(rules)}). ` +
+  `Not a bug in the code or the rule. Fix: install it in the run's Python (\`.np-work/venv\`: pip install ${module}), ` +
+  "remove it from the target's stubs if it is stubbed, then rerun with --retry-vacuity.";
+
 /** One plain-English line per reason, then every rule in a closed details block. */
 function notVerified(c: Context): Block[] {
   if (c.props.length === 0) return [para("No rules were written, so there was nothing to verify.")];
@@ -854,9 +918,15 @@ function notVerified(c: Context): Block[] {
   const note = rewritten > 0 ? [para(`Rules Triage rewrote because the rule itself was wrong: ${rewritten} (each is counted by how it ended).`)] : [];
   if (open.length === 0) return [para("Nothing: every rule we wrote got a clear answer."), ...note];
   const groups = new Map<string, Property[]>();
-  for (const p of open) groups.set(groupReason(c, p), [...(groups.get(groupReason(c, p)) ?? []), p]);
+  for (const p of open) {
+    const module = moduleOf(p);
+    const key = module ? `${MODULE_KEY}${module}` : groupReason(c, p);
+    groups.set(key, [...(groups.get(key) ?? []), p]);
+  }
+  const line = ([key, rules]: [string, Property[]]) =>
+    key.startsWith(MODULE_KEY) ? missingModuleLine(key.slice(MODULE_KEY.length), rules) : `${capital(key)} (${count(rules.length, "rule")}, ${functionsOf(rules)})`;
   return [
-    { kind: "list", items: [...groups].map(([reason, rules]) => `${capital(reason)} (${count(rules.length, "rule")}, ${functionsOf(rules)})`) },
+    { kind: "list", items: [...groups].map(line) },
     {
       kind: "details",
       summary: `All ${count(open.length, "rule")}, one per line`,
@@ -992,7 +1062,16 @@ function closing(c: Context): string {
     ...(shipped > 0 ? [`${count(shipped, "rule")} turned into ${shipped === 1 ? "a test" : "tests"}`] : []),
     ...(bugs > 0 ? [`${count(bugs, "bug")} flagged`] : []),
   ];
-  return done.length > 0 ? `☕ While you slept: ${done.join(", ")}. Good morning.` : "☕ Good morning.";
+  return done.length > 0 ? `☕ While you slept: ${done.join(", ")}. Have a good day.` : "☕ Have a good day.";
+}
+
+/** The first line under the header, with the same numbers as "In one minute". */
+function greeting(c: Context): string {
+  const shipped = withOutcome(c, "shipped").length;
+  const inputs = c.inputs.text === MISSING ? `inputs tried (number ${MISSING})` : `${c.inputs.text} ${c.inputs.total === 1 ? "input" : "inputs"} tried`;
+  const { confirmed, awaiting } = c.bugs;
+  const tests = `${count(shipped, "rule")} turned into ${shipped === 1 ? "a test" : "tests"}`;
+  return `☀️ Good morning. While you slept: ${inputs}, ${tests}, ${count(confirmed.length, "bug")} confirmed (${num(awaiting.length)} awaiting review).`;
 }
 
 /** Every section after "In one minute", in order. */
@@ -1036,7 +1115,7 @@ function blockMd(block: Block): string {
 export function buildReport(input: ReportInput): string {
   const c = context(input);
   const body = sections(c).map(({ title, blocks }) => [`## ${title}`, ...blocks.map(blockMd)].join("\n\n"));
-  return `${[header(c), inOneMinute(c), ...body, closing(c)].join("\n\n")}\n`;
+  return `${[header(c), greeting(c), inOneMinute(c), ...body, closing(c)].join("\n\n")}\n`;
 }
 
 // --- HTML ----------------------------------------------------------------------
@@ -1110,7 +1189,7 @@ function blockHtml(block: Block): string {
   }
 }
 
-// A calm dark-on-light palette with one accent colour. Readable on a phone, and printed: details blocks print open.
+// A calm dark-on-light palette with one accent colour. Readable on a phone; printed, details blocks stay collapsed.
 const CSS = `
 :root{--ink:#1f2328;--muted:#59636e;--line:#d8dee4;--bg:#f6f6f3;--card:#fff;--accent:#1f6f8b}
 *{box-sizing:border-box}
@@ -1153,7 +1232,8 @@ summary{cursor:pointer;color:var(--accent);font-weight:600}
 ul{padding-left:1.3rem}
 li{margin:.2rem 0}
 footer{margin-top:2.5rem;color:var(--muted)}
-@media print{body{background:#fff;font-size:11pt}main{max-width:none;padding:0}.summary,.card,.pipeline li,tr{break-inside:avoid}details::details-content{content-visibility:visible;display:block}a{color:inherit}}
+.greeting{font-size:1.15rem;margin:1rem 0 0}
+@media print{@page{margin:18mm 16mm}body{background:#fff;font-size:11pt}main{max-width:none;padding:0}.summary,.card,.pipeline li,tr{break-inside:avoid;page-break-inside:avoid}details>:not(summary){display:none!important}details::details-content{display:none!important}summary{color:inherit}a{color:inherit}}
 `;
 
 /** The report as one self-contained HTML page, from the same data and sections as buildReport. */
@@ -1181,6 +1261,7 @@ export function buildHtml(input: ReportInput): string {
 <body>
 <main>
 <header><p class="kicker">Night Prover · Morning report</p><h1>${escapeHtml(date)}</h1><p class="meta">${meta.join(" · ")}</p></header>
+<p class="greeting">${escapeHtml(greeting(c))}</p>
 <section class="summary"><h2>In one minute</h2><p class="headline">${inlineHtml(headline(c))}</p><div class="figs">${figs.join("")}</div></section>
 <section><h2>${escapeHtml(agents.title)}</h2><ol class="pipeline">${steps.join("")}</ol></section>
 ${rest.map(({ title, blocks }) => `<section><h2>${escapeHtml(title)}</h2>\n${blocks.map(blockHtml).join("\n")}\n</section>`).join("\n")}

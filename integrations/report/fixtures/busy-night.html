@@ -46,12 +46,14 @@ summary{cursor:pointer;color:var(--accent);font-weight:600}
 ul{padding-left:1.3rem}
 li{margin:.2rem 0}
 footer{margin-top:2.5rem;color:var(--muted)}
-@media print{body{background:#fff;font-size:11pt}main{max-width:none;padding:0}.summary,.card,.pipeline li,tr{break-inside:avoid}details::details-content{content-visibility:visible;display:block}a{color:inherit}}
+.greeting{font-size:1.15rem;margin:1rem 0 0}
+@media print{@page{margin:18mm 16mm}body{background:#fff;font-size:11pt}main{max-width:none;padding:0}.summary,.card,.pipeline li,tr{break-inside:avoid;page-break-inside:avoid}details>:not(summary){display:none!important}details::details-content{display:none!important}summary{color:inherit}a{color:inherit}}
 </style>
 </head>
 <body>
 <main>
 <header><p class="kicker">Night Prover · Morning report</p><h1>2026-12-19</h1><p class="meta">Target <a href="https://github.com/example/demo-shop">github.com/example/demo-shop</a> · 2026-12-19 23:00 → 2026-12-20 04:10 (5h 10m) · finished</p></header>
+<p class="greeting">☀️ Good morning. While you slept: 21,173 inputs tried, 5 rules turned into tests, 1 bug confirmed (1 awaiting review).</p>
 <section class="summary"><h2>In one minute</h2><p class="headline"><strong>1 confirmed bug tonight:</strong> <code>apply_discount</code>, plus 1 more awaiting review.</p><div class="figs"><div class="fig"><b>15</b><span>rules written</span></div><div class="fig"><b>5</b><span>tests merged (gate passed)</span></div><div class="fig"><b>94%</b><span>planted bugs caught (153 of 162)</span></div><div class="fig"><b>1</b><span>confirmed bug (of 2 flagged)</span></div><div class="fig"><b>1 of 2</b><span>known bugs found</span></div><div class="fig"><b>21,173</b><span>inputs tried</span></div><div class="fig"><b>5h 8m</b><span>unattended</span></div></div></section>
 <section><h2>What each agent did</h2><ol class="pipeline"><li><b>Scout</b>9 functions picked (of 11 found), top: <code>total</code>, <code>add_item</code>, <code>apply_discount</code></li><li><b>Spec Writer</b>15 rules for 9 functions</li><li><b>Prover</b>18 rounds (0 deeper), 21,173 inputs tried; 9 held · 4 broken · 2 inconclusive; 1 proven by CrossHair</li><li><b>Triage</b>2 real bugs · 3 bad rules (rewritten) · 1 unsure</li><li><b>Vacuity</b>11 rules checked: 9 passed · 1 vacuous (thrown away) · 1 flaky; 153 of 162 planted bugs caught (94%)</li><li><b>Shipper</b>7 test PRs opened · 5 merged (gate passed) · 1 gate failed; 2 issues filed</li><li><b>Reporter</b>this report</li></ol></section>
 <section><h2>Known bugs (benchmark)</h2>
@@ -72,7 +74,7 @@ footer{margin-top:2.5rem;color:var(--muted)}
 <tr><td><code>add_item</code> (shop/cart.py)</td><td>1</td><td>2,000</td><td>17 of 18 (94%)</td><td><a href="https://github.com/example/demo-shop/pull/22">PR #22</a></td></tr>
 <tr><td><code>round_price</code> (shop/pricing.py)</td><td>1</td><td>4,012</td><td>17 of 18 (94%)</td><td><a href="https://github.com/example/demo-shop/pull/23">PR #23</a></td></tr>
 <tr><td><code>slugify</code> (shop/text.py)</td><td>2 (1 proven)</td><td>4,000</td><td>34 of 36 (94%)</td><td>PR #24–#25</td></tr>
-<tr><td><code>vat</code> (shop/tax.py)</td><td>1</td><td>2,000</td><td>17 of 18 (94%)</td><td>1 PR not opened yet</td></tr>
+<tr><td><code>vat</code> (shop/tax.py)</td><td>1</td><td>2,000</td><td>17 of 18 (94%)</td><td>not shipped yet</td></tr>
 </tbody></table></div>
 <details><summary>All 6 rules, one per line</summary><div class="scroll"><table><thead><tr><th>Function</th><th>Rule</th><th>Evidence</th><th>Pull request</th></tr></thead><tbody>
 <tr><td><code>total</code> (shop/cart.py)</td><td>The cart total is never negative</td><td>no counterexample in 2,000 inputs · caught 17 of 18 planted bugs</td><td><a href="https://github.com/example/demo-shop/pull/21">PR #21</a>, gate passed</td></tr>
@@ -80,7 +82,7 @@ footer{margin-top:2.5rem;color:var(--muted)}
 <tr><td><code>round_price</code> (shop/pricing.py)</td><td>A rounded price has at most two decimals</td><td>no counterexample in 4,000 inputs · caught 17 of 18 planted bugs</td><td><a href="https://github.com/example/demo-shop/pull/23">PR #23</a>, gate passed</td></tr>
 <tr><td><code>slugify</code> (shop/text.py)</td><td>Making a slug of a slug changes nothing</td><td>proven (CrossHair, every path checked) · caught 17 of 18 planted bugs</td><td><a href="https://github.com/example/demo-shop/pull/24">PR #24</a>, gate passed</td></tr>
 <tr><td><code>slugify</code> (shop/text.py)</td><td>A slug only has letters, digits and dashes</td><td>no counterexample in 2,000 inputs · caught 17 of 18 planted bugs</td><td><a href="https://github.com/example/demo-shop/pull/25">PR #25</a>, gate passed</td></tr>
-<tr><td><code>vat</code> (shop/tax.py)</td><td>VAT is never negative</td><td>no counterexample in 2,000 inputs · caught 17 of 18 planted bugs</td><td>PR not opened: Tirion failed; it is tried again on the next run</td></tr>
+<tr><td><code>vat</code> (shop/tax.py)</td><td>VAT is never negative</td><td>no counterexample in 2,000 inputs · caught 17 of 18 planted bugs</td><td>—</td></tr>
 </tbody></table></div></details>
 </section>
 <section><h2>Rules we threw away</h2>
@@ -88,7 +90,7 @@ footer{margin-top:2.5rem;color:var(--muted)}
 <p>A rule that can't fail proves nothing, so it isn't shipped.</p>
 </section>
 <section><h2>What we couldn't verify</h2>
-<ul><li>The Prover ran out of time after 300 seconds (1 rule, <code>vat</code>)</li><li>The 'emoji' package isn't installed in the test environment (1 rule, <code>truncate</code>)</li><li>Its test gave different results on reruns of unchanged code (1 rule, <code>truncate</code>)</li><li>Sonar's quality gate failed: test coverage on new code was 61% (Sonar needs 80%) (1 rule, <code>reserve</code>)</li><li>Triage couldn't tell whether the code or the rule is wrong (1 rule, <code>total</code>)</li><li>The rule was still wrong after Triage's rewrites (1 rule, <code>apply_discount</code>)</li></ul>
+<ul><li>The Prover ran out of time after 300 seconds (1 rule, <code>vat</code>)</li><li><strong>Missing module <code>emoji</code></strong> in the test environment (1 rule, <code>truncate</code>). Not a bug in the code or the rule. Fix: install it in the run's Python (<code>.np-work/venv</code>: pip install emoji), remove it from the target's stubs if it is stubbed, then rerun with --retry-vacuity.</li><li>Its test gave different results on reruns of unchanged code (1 rule, <code>truncate</code>)</li><li>Sonar's quality gate failed: test coverage on new code was 61% (Sonar needs 80%) (1 rule, <code>reserve</code>)</li><li>Triage couldn't tell whether the code or the rule is wrong (1 rule, <code>total</code>)</li><li>The rule was still wrong after Triage's rewrites (1 rule, <code>apply_discount</code>)</li></ul>
 <details><summary>All 6 rules, one per line</summary><ul><li><code>vat</code> (shop/tax.py), &quot;Twice the price gives twice the VAT&quot;: the Prover ran out of time after 300 seconds; no counterexample in 812 inputs (<a href="https://github.com/example/demo-shop/pull/27">PR #27</a>, no gate result yet)</li><li><code>truncate</code> (shop/text.py), &quot;Truncated text starts like the original&quot;: couldn't run: the target needs the 'emoji' package</li><li><code>truncate</code> (shop/text.py), &quot;Truncated text is never longer than the limit&quot;: its test failed 2 of 5 reruns although the code had not changed</li><li><code>reserve</code> (shop/stock.py), &quot;Reserving always answers yes or no&quot;: test coverage on new code was 61% (Sonar needs 80%) (<a href="https://github.com/example/demo-shop/pull/26">PR #26</a>, closed)</li><li><code>total</code> (shop/cart.py), &quot;The order of the items does not change the total&quot;: the docstring does not say whether tiny rounding differences are fine</li><li><code>apply_discount</code> (shop/pricing.py), &quot;A bigger discount never gives a higher price&quot;: still broken after 2 rewrites</li></ul></details>
 <p>Rules Triage rewrote because the rule itself was wrong: 2 (each is counted by how it ended).</p>
 </section>
@@ -99,7 +101,7 @@ footer{margin-top:2.5rem;color:var(--muted)}
 <section><h2>Night shift log</h2>
 <ul><li><strong>Hours unattended:</strong> 5h 8m (time the pipeline was running, in 2 runs)</li><li><strong>Crashes recovered:</strong> 1<ul><li>killed, last sign of life 2026-12-20 00:50; resumed 2026-12-20 00:52 in the Prover step, at rule 10 of 15</li></ul></li><li><strong>Deeper rounds:</strong> 0</li><li><strong>AI calls:</strong> 9 by the Spec Writer, 6 by Triage, 9 by the Shipper</li><li><strong>Estimated AI cost:</strong> $1.35 for the Spec Writer, $0.60 for Triage, $1.90 for the Shipper, $3.85 in all (covered by the plan, billed $0); cost not recorded for 1 of 8 rules</li><li><strong>Plan-limit pauses:</strong> 0</li></ul>
 </section>
-<footer><p>☕ While you slept: 21,173 inputs tried, 5 rules turned into tests, 2 bugs flagged. Good morning.</p></footer>
+<footer><p>☕ While you slept: 21,173 inputs tried, 5 rules turned into tests, 2 bugs flagged. Have a good day.</p></footer>
 </main>
 </body>
 </html>
