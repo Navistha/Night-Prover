@@ -1,7 +1,7 @@
 // npx --prefix orchestrator tsx --test integrations/report/report.test.ts
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { stamp } from "../../orchestrator/src/log/log.js";
@@ -679,6 +679,30 @@ test("since: every run that started on or after the date, summed, with the dates
   const night = buildReport(quietNight);
   assert.ok(!night.includes("**Runs:**"));
   assert.ok(night.startsWith(`# Night Prover · Morning report · ${time(0).slice(0, 10)}\n`));
+});
+
+test("run logs: committed copies in runs/<date>-<name>/ are read too, and a run in two folders counts once", async (t) => {
+  const root = await busyRoot(t);
+  const yaml = `targets/${TARGET.name}.yaml`;
+  const copy = (from: string, to: string) => {
+    mkdirSync(join(root, "runs", to), { recursive: true });
+    const text = readFileSync(join(root, "runs", from, "events.jsonl"), "utf8");
+    writeFileSync(join(root, "runs", to, "events.jsonl"), text.replaceAll("\n", "\r\n")); // as a Windows checkout has it
+  };
+  copy("2026-12-19", `2026-12-19-${TARGET.name}`); // the first run, also in runs/2026-12-19/
+  copy("2026-12-20", `2026-12-20-${TARGET.name}-run2`); // the resumed run, also in runs/2026-12-20/
+  mkdirSync(join(root, "runs", "notes"));
+  writeFileSync(join(root, "runs", "notes", "events.jsonl"), "not a run log\n"); // not a dated folder: not read
+
+  const path = await writeReport(yaml, root, busyGh, { since: "2026-12-19" });
+  assert.equal(readFileSync(path, "utf8"), buildReport({ ...busyNight, since: "2026-12-19" }));
+  assert.ok(readFileSync(path, "utf8").includes("- **Runs:** 2 runs, 2026-12-19 → 2026-12-20\n"));
+  assert.equal(readFileSync(await writeReport(yaml, root, busyGh), "utf8"), buildReport(busyNight));
+
+  // Only in the committed copy: still found.
+  rmSync(join(root, "runs", "2026-12-19"), { recursive: true });
+  rmSync(join(root, "runs", "2026-12-20"), { recursive: true });
+  assert.equal(readFileSync(await writeReport(yaml, root, busyGh, { since: "2026-12-19" }), "utf8"), buildReport({ ...busyNight, since: "2026-12-19" }));
 });
 
 test("since: writeReport names the file after the first and last date, and refuses a bad date", async (t) => {

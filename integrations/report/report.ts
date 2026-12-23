@@ -1314,23 +1314,35 @@ ${rest.map(({ title, blocks }) => `<section><h2>${escapeHtml(title)}</h2>\n${blo
 
 const readJson = <T>(path: string) => JSON.parse(readFileSync(path, "utf8")) as T;
 
-/** Every event in runs/<date>/events.jsonl, for all dates. */
+/** The run log folders: runs/<date>/ as the pipeline writes them, and committed copies such as runs/<date>-quant-assistant-run5/. */
+const RUN_FOLDER = /^\d{4}-\d{2}-\d{2}(?:-[\w.-]+)?$/;
+
+/**
+ * Every event in runs/<date...>/events.jsonl, oldest first. A run can be both in runs/<date>/ and in its committed copy,
+ * so a line seen in more than one file (the same raw JSON, line endings aside) is kept once.
+ */
 function readEvents(runsDir: string): RunEvent[] {
   const files = readdirSync(runsDir)
-    .filter((name) => /^\d{4}-\d{2}-\d{2}$/.test(name))
-    .map((date) => join(runsDir, date, "events.jsonl"))
+    .filter((name) => RUN_FOLDER.test(name))
+    .sort()
+    .map((folder) => join(runsDir, folder, "events.jsonl"))
     .filter((file) => existsSync(file));
-  return files.flatMap((file) =>
-    readFileSync(file, "utf8").split(/\r?\n/).flatMap((line, index): RunEvent[] => {
-      if (line.trim() === "") return [];
+  const seen = new Set<string>();
+  const events = files.flatMap((file) =>
+    readFileSync(file, "utf8").split(/\r?\n/).flatMap((raw, index): RunEvent[] => {
+      const line = raw.trim();
+      if (line === "" || seen.has(line)) return [];
       try {
-        return [JSON.parse(line) as RunEvent];
+        const event = JSON.parse(line) as RunEvent;
+        seen.add(line);
+        return [event];
       } catch {
         console.error(`report: skipped line ${index + 1} of ${file}, which is not complete JSON`); // a kill can cut a line short
         return [];
       }
     }),
   );
+  return events.sort((a, b) => ms(a.at) - ms(b.at)); // stable: events with the same time keep their file order
 }
 
 function readShips(shipDir: string): ShipRecord[] {
