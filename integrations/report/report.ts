@@ -1,7 +1,10 @@
 // Builds the morning report and writes it to reports/<date the night's first run started>-<name>.md,
 // and with --html also to reports/<date>-<name>.html, a self-contained page from the same data.
 //
-//   npx tsx integrations/report/report.ts targets/<name>.yaml [--html]
+//   npx tsx integrations/report/report.ts targets/<name>.yaml [--html] [--since YYYY-MM-DD]
+//
+// With --since, the report covers every run of the target that started on or after that date, not only the latest
+// night, and is written to reports/<first date>-to-<last date>-<name>.md.
 //
 // Run it from the repo root, after the pipeline has exited, or the report says the run stopped early.
 // The pipeline's Reporter stage writes the same report to runs/<name>/report.md (orchestrator/src/stages/reporter.ts).
@@ -50,6 +53,7 @@ export type ReportInput = {
   binsFirst?: boolean; // whether the next run's Prover aims at untried bins first (--bins-first); default false
   reviews?: Record<number, Review | undefined>; // by issue number
   knownBugs?: KnownBug[]; // known_bugs in the target yaml, for the benchmark section
+  since?: string; // YYYY-MM-DD: report every run of the target that started on or after this local date, not one night
 };
 
 const MISSING = "not recorded";
@@ -384,6 +388,19 @@ export function latestEvents(events: RunEvent[], target: string): RunEvent[] {
   return runs.slice(Math.max(first, 0)).flat();
 }
 
+const localDate = (at: string) => stamp(new Date(at)).slice(0, 10);
+
+/** Whether `since` is a real date written YYYY-MM-DD. */
+export function isDate(since: string): boolean {
+  const time = new Date(`${since}T00:00:00Z`).getTime(); // NaN for a date like 2026-13-01
+  return /^\d{4}-\d{2}-\d{2}$/.test(since) && !Number.isNaN(time) && new Date(time).toISOString().startsWith(since);
+}
+
+/** The events of every run of the target that started on or after the local date `since` (--since). */
+export function eventsSince(events: RunEvent[], target: string, since: string): RunEvent[] {
+  return runsOf(events, target).filter(([first]) => first.event === "run_start" && localDate(first.at) >= since).flat();
+}
+
 function readNight(events: RunEvent[], target: string): Night {
   const own = runsOf(events, target);
   return { runs: own, start: own.at(0)?.at(0)?.at, end: own.at(-1)?.at(-1)?.at };
@@ -445,7 +462,8 @@ function findHoles(props: Property[]): Hole[] {
 const binWords = (bin: string) => `"${plain(bin.replace(/[-_]+/g, " "))}"`;
 
 function context(input: ReportInput): Context {
-  const night = readNight(input.events, input.target.name);
+  const events = input.since ? eventsSince(input.events, input.target.name, input.since) : input.events;
+  const night = readNight(events, input.target.name);
   return {
     ...input, night, status: statusOf(night.runs.at(-1)), holes: findHoles(input.props), inputs: inputsTried(input.props), bugs: sortBugs(input),
   };
@@ -456,12 +474,25 @@ const unattended = ({ runs }: Night) => runs.reduce((sum, run) => sum + ms(run[r
 
 // --- Header, headline and the numbers --------------------------------------
 
-function header({ target, night, status }: Context): string {
+/** "2026-12-19" for one night; "2026-12-18 → 2026-12-20" with --since. */
+function dates({ night, since }: Context): string {
   const { start, end } = night;
+  if (!start || !end) return `date ${MISSING}`;
+  return since ? `${localDate(start)} → ${localDate(end)}` : localDate(start);
+}
+
+/** With --since, "3 runs, 2026-12-18 → 2026-12-20". */
+const runsLine = (c: Context) => (c.since && c.night.start ? `${count(c.night.runs.length, "run")}, ${dates(c)}` : undefined);
+
+function header(c: Context): string {
+  const { target, night, status } = c;
+  const { start, end } = night;
+  const runs = runsLine(c);
   return [
-    `# Night Prover · Morning report · ${start ? stamp(new Date(start)).slice(0, 10) : `date ${MISSING}`}`,
+    `# Night Prover · Morning report · ${dates(c)}`,
     "",
     `- **Target:** ${plain(target.repo)}`,
+    ...(runs ? [`- **Runs:** ${runs}`] : []),
     `- **Run:** ${start && end ? `${when(start)} → ${when(end)}` : MISSING}`,
     `- **Duration:** ${start && end ? duration(ms(end) - ms(start)) : MISSING}`,
     `- **Status:** ${status.kind}${status.why ? ` (${status.why})` : ""}`,
@@ -676,7 +707,9 @@ function explanationOf(p: Property, verdict: BugVerdict | undefined): string {
 }
 
 // A sentence that says what the function does wrong.
-const POINTS_AT_FAULT = /\b(?:returns|raises|instead of|but the function)\b|->/i;
+const POINTS_AT_FAULT = /\b(?:never returns|returns|raises|instead of|but the function|forever|hangs|infinite(?:ly)?|drops|dropped|lost|re-enters)\b|->/i;
+// A sentence that only says what the docs promise; it can say "returns" without saying what goes wrong.
+const DOCSTRING_STYLE = /\b(?:promises?|documents?|documented|docstring|is supposed to|should|says)\b/i;
 
 /**
  * Whether `text` can start a sentence: a capital, a digit or code; a lowercase word only if it is a name from the
@@ -720,7 +753,8 @@ const valuesOf = (input: Record<string, unknown>) =>
 
 /**
  * One or two whole sentences of Triage's explanation, at most MAX_WRONG characters, starting at the first that says
- * what goes wrong ("returns", "raises", ...), else the first that names the failing input's values, else the first.
+ * what goes wrong ("returns", "raises", "forever", ...) and is not docstring-style, then any that says it, else the
+ * first that names the failing input's values, else the first.
  */
 function whatGoesWrong(p: Property, verdict: BugVerdict | undefined): string {
   const input = verdict?.failing_input ?? p.counterexample?.input ?? {};
@@ -728,7 +762,8 @@ function whatGoesWrong(p: Property, verdict: BugVerdict | undefined): string {
   const all = wholeSentences(explanationOf(p, verdict), names);
   const usable = all.flatMap((sentence, index) => (startsSentence(sentence, names) && isClosed(sentence) ? [index] : []));
   const values = valuesOf(input);
-  const pick = usable.find((index) => POINTS_AT_FAULT.test(all[index]))
+  const pick = usable.find((index) => POINTS_AT_FAULT.test(all[index]) && !DOCSTRING_STYLE.test(all[index]))
+    ?? usable.find((index) => POINTS_AT_FAULT.test(all[index]))
     ?? usable.find((index) => values.some((value) => mentions(all[index], value)))
     ?? usable[0];
   if (pick === undefined) return MISSING;
@@ -1054,13 +1089,15 @@ function shiftLog(c: Context): Block[] {
   }];
 }
 
+/** "1 bug confirmed (1 awaiting review)": the greeting's and the closing line's bug wording. */
+const bugWords = ({ bugs }: Context) => `${count(bugs.confirmed.length, "bug")} confirmed (${num(bugs.awaiting.length)} awaiting review)`;
+
 function closing(c: Context): string {
   const shipped = withOutcome(c, "shipped").length;
-  const bugs = c.bugs.open.length;
   const done = [
     ...(c.inputs.total > 0 ? [`${c.inputs.text} ${c.inputs.total === 1 ? "input" : "inputs"} tried`] : []),
     ...(shipped > 0 ? [`${count(shipped, "rule")} turned into ${shipped === 1 ? "a test" : "tests"}`] : []),
-    ...(bugs > 0 ? [`${count(bugs, "bug")} flagged`] : []),
+    ...(c.bugs.open.length > 0 ? [bugWords(c)] : []),
   ];
   return done.length > 0 ? `☕ While you slept: ${done.join(", ")}. Have a good day.` : "☕ Have a good day.";
 }
@@ -1069,9 +1106,8 @@ function closing(c: Context): string {
 function greeting(c: Context): string {
   const shipped = withOutcome(c, "shipped").length;
   const inputs = c.inputs.text === MISSING ? `inputs tried (number ${MISSING})` : `${c.inputs.text} ${c.inputs.total === 1 ? "input" : "inputs"} tried`;
-  const { confirmed, awaiting } = c.bugs;
   const tests = `${count(shipped, "rule")} turned into ${shipped === 1 ? "a test" : "tests"}`;
-  return `☀️ Good morning. While you slept: ${inputs}, ${tests}, ${count(confirmed.length, "bug")} confirmed (${num(awaiting.length)} awaiting review).`;
+  return `☀️ Good morning. While you slept: ${inputs}, ${tests}, ${bugWords(c)}.`;
 }
 
 /** Every section after "In one minute", in order. */
@@ -1240,10 +1276,12 @@ footer{margin-top:2.5rem;color:var(--muted)}
 export function buildHtml(input: ReportInput): string {
   const c = context(input);
   const { start, end } = c.night;
-  const date = start ? stamp(new Date(start)).slice(0, 10) : `date ${MISSING}`;
+  const date = dates(c);
+  const runs = runsLine(c);
   const repo = isSafeLink(c.target.repo) ? `<a href="${escapeHtml(c.target.repo)}">${escapeHtml(c.target.repo.replace(/^https:\/\//, ""))}</a>` : escapeHtml(c.target.repo);
   const meta = [
     `Target ${repo}`,
+    ...(runs ? [escapeHtml(runs)] : []),
     escapeHtml(start && end ? `${when(start)} → ${when(end)} (${duration(ms(end) - ms(start))})` : `run ${MISSING}`),
     escapeHtml(`${c.status.kind}${c.status.why ? ` (${c.status.why})` : ""}`),
   ];
@@ -1365,8 +1403,10 @@ export function readReviews(repo: string, numbers: number[], gh: GhCall = runGh)
 /**
  * Everything the report of the target's latest night is built from, read from the files. Paths are relative to `root`,
  * the repo root. The report CLI and the pipeline's Reporter stage both use it, so their reports are the same.
+ * With `since` (YYYY-MM-DD), every run of the target that started on or after that date instead.
  */
-export async function reportInput(yamlPath: string, root = ".", gh: GhCall = runGh): Promise<ReportInput> {
+export async function reportInput(yamlPath: string, root = ".", gh: GhCall = runGh, since?: string): Promise<ReportInput> {
+  if (since !== undefined && !isDate(since)) throw new Error(`--since needs a date written YYYY-MM-DD, not ${since}`);
   const { repo, knownBugs } = parseTargetYaml(readFileSync(inside(join(root, "targets"), resolve(root, yamlPath)), "utf8"));
   const name = basename(yamlPath).replace(/\.ya?ml$/, "");
   const runsDir = join(root, "runs");
@@ -1376,33 +1416,47 @@ export async function reportInput(yamlPath: string, root = ".", gh: GhCall = run
   // Not a static import: outside orchestrator/ this file loads as CommonJS, and the store's package is ESM only.
   const { openState } = await import("../../orchestrator/src/state/store.js");
   const props = [...(await openState(statePath, name)).props.values()];
-  const events = latestEvents(readEvents(runsDir), name);
-  if (events.length === 0) throw new Error(`no run of ${name} found in ${join(runsDir, "<date>", "events.jsonl")}`);
+  const events = since ? eventsSince(readEvents(runsDir), name, since) : latestEvents(readEvents(runsDir), name);
+  const which = since ? ` that started on or after ${since}` : "";
+  if (events.length === 0) throw new Error(`no run of ${name}${which} found in ${join(runsDir, "<date>", "events.jsonl")}`);
 
   const ships = readShips(join(root, ".np-work", "ship"));
   const bugIssues = withOutcome({ props }, "bug").map((p) => issueNumber(issueUrl({ ships }, p))).filter((n) => n !== undefined);
   const reviews = readReviews(repo, [...new Set(bugIssues)], gh);
-  return { target: { name, repo }, props, events, ships, verdicts: readVerdicts(root, props), binsFirst: false, reviews, knownBugs };
+  return { target: { name, repo }, props, events, ships, verdicts: readVerdicts(root, props), binsFirst: false, reviews, knownBugs, ...(since ? { since } : {}) };
 }
 
-/** Writes the report of the target's latest night, and with `html` also its HTML page; returns the Markdown file's path. */
-export async function writeReport(yamlPath: string, root = ".", gh: GhCall = runGh, { html = false }: { html?: boolean } = {}): Promise<string> {
-  const input = await reportInput(yamlPath, root, gh);
-  const base = join(root, "reports", `${stamp(new Date(input.events[0].at)).slice(0, 10)}-${input.target.name}`);
+/**
+ * Writes the report of the target's latest night to reports/<date>-<target>.md, or with `since` the report of all runs
+ * since then to reports/<first date>-to-<last date>-<target>.md; with `html` also its HTML page. Returns the Markdown path.
+ */
+export async function writeReport(
+  yamlPath: string,
+  root = ".",
+  gh: GhCall = runGh,
+  { html = false, since }: { html?: boolean; since?: string } = {},
+): Promise<string> {
+  const input = await reportInput(yamlPath, root, gh, since);
+  const first = localDate(input.events[0].at);
+  const dated = since ? `${first}-to-${localDate(input.events.reduce((last, { at }) => (ms(at) > ms(last) ? at : last), input.events[0].at))}` : first;
+  const base = join(root, "reports", `${dated}-${input.target.name}`);
   mkdirSync(join(root, "reports"), { recursive: true });
   writeFileSync(`${base}.md`, buildReport(input));
   if (html) writeFileSync(`${base}.html`, buildHtml(input));
   return `${base}.md`;
 }
 
-const USAGE = "Usage: npx tsx integrations/report/report.ts targets/<name>.yaml [--html]";
+const USAGE = "Usage: npx tsx integrations/report/report.ts targets/<name>.yaml [--html] [--since YYYY-MM-DD]";
 
 async function main(): Promise<void> {
   const args = process.argv.slice(2);
   const html = args.includes("--html");
-  const paths = args.filter((arg) => arg !== "--html");
+  const at = args.indexOf("--since");
+  const since = at >= 0 ? args[at + 1] : undefined;
+  if (at >= 0 && (since === undefined || !isDate(since))) throw new Error(USAGE);
+  const paths = args.filter((arg, index) => arg !== "--html" && (at < 0 || (index !== at && index !== at + 1)));
   if (paths.length !== 1 || paths[0].startsWith("-")) throw new Error(USAGE);
-  const path = await writeReport(paths[0], ".", runGh, { html });
+  const path = await writeReport(paths[0], ".", runGh, { html, since });
   console.log(`Wrote ${path}${html ? ` and ${path.replace(/\.md$/, ".html")}` : ""}`);
 }
 
