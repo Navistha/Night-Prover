@@ -55,6 +55,8 @@ function checkNight(input: ReportInput): string {
   const sections = input.knownBugs?.length ? [SECTIONS[0], "Known bugs (benchmark)", ...SECTIONS.slice(1)] : SECTIONS;
   assert.deepEqual([...md.matchAll(/^## (.+)$/gm)].map((match) => match[1]), sections);
   assert.ok(md.indexOf("> **In one minute**") < md.indexOf("## What each agent did"));
+  assert.match(md, /^- \*\*Status:\*\* .+\n\n☀️ Good morning\. While you slept: .+\.\n\n> \*\*In one minute\*\*\n/m, "the greeting comes first");
+  assert.match(lastLine(md) ?? "", /^☕ .*Have a good day\.$/);
 
   // Every rule is explained once: as a bug (also when a review dismissed it), vouched for, thrown away, or not verified.
   const bugs = section(md, "Bugs found");
@@ -77,7 +79,11 @@ function checkNight(input: ReportInput): string {
 test("busy night: every outcome is counted once, agents, bug cards and the per-function vouch table", () => {
   const md = checkNight(busyNight);
   assert.equal(headline(md), "**1 confirmed bug tonight:** `apply_discount`, plus 1 more awaiting review.");
-  assert.match(md, /\*\*Duration:\*\* 5h 10m\n- \*\*Status:\*\* finished\n\n> \*\*In one minute\*\*\n/);
+  assert.ok(md.includes([
+    "- **Duration:** 5h 10m", "- **Status:** finished", "",
+    "☀️ Good morning. While you slept: 21,173 inputs tried, 5 rules turned into tests, 1 bug confirmed (1 awaiting review).", "",
+    "> **In one minute**",
+  ].join("\n")));
   assert.deepEqual(minute(md), [
     "15 rules written", "5 tests merged (gate passed)", "153 of 162 planted bugs caught (94%)",
     "1 of 2 flagged bugs confirmed", "1 of 2 known bugs found", "21,173 inputs tried", "5h 8m unattended",
@@ -108,11 +114,12 @@ test("busy night: every outcome is counted once, agents, bug cards and the per-f
 
   const vouched = section(md, "What we can now vouch for");
   assert.equal(vouchRow(md, "`slugify` (shop/text.py)"), "| `slugify` (shop/text.py) | 2 (1 proven) | 4,000 | 34 of 36 (94%) | PR #24–#25 |");
-  assert.equal(vouchRow(md, "`vat` (shop/tax.py)"), "| `vat` (shop/tax.py) | 1 | 2,000 | 17 of 18 (94%) | 1 PR not opened yet |");
+  assert.equal(vouchRow(md, "`vat` (shop/tax.py)"), "| `vat` (shop/tax.py) | 1 | 2,000 | 17 of 18 (94%) | not shipped yet |");
   assert.ok(vouched.includes("<details><summary>All 6 rules, one per line</summary>"));
   assert.equal(matches(vouched, /proven \(CrossHair/g), 1);
   assert.ok(vouched.includes(`no counterexample in 4,000 inputs · caught 17 of 18 planted bugs | [PR #23](${prUrl(23)}), gate passed`));
-  assert.ok(vouched.includes("PR not opened: Tirion failed; it is tried again on the next run"));
+  assert.ok(vouched.includes("| VAT is never negative | no counterexample in 2,000 inputs · caught 17 of 18 planted bugs | — |"));
+  assert.ok(!vouched.includes("PR not opened"));
 
   assert.equal(section(md, "Rules we threw away"), [
     "## Rules we threw away", "",
@@ -123,7 +130,8 @@ test("busy night: every outcome is counted once, agents, bug cards and the per-f
   const open = section(md, "What we couldn't verify");
   assert.deepEqual(open.split("<details>")[0].split("\n").filter((line) => line.startsWith("- ")), [
     "- The Prover ran out of time after 300 seconds (1 rule, `vat`)",
-    "- The 'emoji' package isn't installed in the test environment (1 rule, `truncate`)",
+    "- **Missing module `emoji`** in the test environment (1 rule, `truncate`). Not a bug in the code or the rule. " +
+      "Fix: install it in the run's Python (`.np-work/venv`: pip install emoji), remove it from the target's stubs if it is stubbed, then rerun with --retry-vacuity.",
     "- Its test gave different results on reruns of unchanged code (1 rule, `truncate`)",
     "- Sonar's quality gate failed: test coverage on new code was 61% (Sonar needs 80%) (1 rule, `reserve`)",
     "- Triage couldn't tell whether the code or the rule is wrong (1 rule, `total`)",
@@ -141,7 +149,7 @@ test("busy night: every outcome is counted once, agents, bug cards and the per-f
 
   assert.match(section(md, "Coverage holes"), /`slugify` \(shop\/text\.py\): never tried "non latin letters"\n\nThe rules passed, but never on these kinds of input, so treat those cases as untested\.\n$/);
   assert.ok(!md.includes("Tomorrow night"));
-  assert.equal(lastLine(md), "☕ While you slept: 21,173 inputs tried, 5 rules turned into tests, 2 bugs flagged. Good morning.");
+  assert.equal(lastLine(md), "☕ While you slept: 21,173 inputs tried, 5 rules turned into tests, 2 bugs flagged. Have a good day.");
 
   const log = section(md, "Night shift log");
   assert.ok(log.includes(`**Crashes recovered:** 1\n  - killed, last sign of life ${time(110)}; resumed ${time(112.1)} in the Prover step, at rule 10 of 15\n`));
@@ -156,7 +164,8 @@ test("busy night: every outcome is counted once, agents, bug cards and the per-f
 
 test("quiet night: nothing broke, and empty sections say so", () => {
   const md = checkNight(quietNight);
-  assert.equal(lastLine(md), "☕ While you slept: 8,000 inputs tried, 4 rules turned into tests. Good morning.");
+  assert.equal(lastLine(md), "☕ While you slept: 8,000 inputs tried, 4 rules turned into tests. Have a good day.");
+  assert.ok(md.includes("☀️ Good morning. While you slept: 8,000 inputs tried, 4 rules turned into tests, 0 bugs confirmed (0 awaiting review).\n"));
   assert.equal(headline(md), "All quiet: nothing broke tonight.");
   assert.ok(minute(md).includes("16 of 16 planted bugs caught (100%)"));
   assert.equal(agent(md, "Triage"), "no rule broke, so there was nothing to decide");
@@ -170,7 +179,7 @@ test("quiet night: nothing broke, and empty sections say so", () => {
 
 test("bad night: the headline does not call an unfinished run quiet", () => {
   const md = checkNight(badNight);
-  assert.equal(lastLine(md), "☕ While you slept: 4,000 inputs tried. Good morning.");
+  assert.equal(lastLine(md), "☕ While you slept: 4,000 inputs tried. Have a good day.");
   assert.equal(headline(md), "Nothing broke, but the work is not finished: 6 of 6 rules still need checking.");
   assert.ok(minute(md).includes("planted bugs caught: none, no rule passed the vacuity check"));
   assert.equal(agent(md, "Vacuity"), "—");
@@ -228,15 +237,41 @@ test("raw errors are put in plain words, and unknown ones are not copied", () =>
   assert.match(buildReport({ ...quietNight, events: [...quietNight.events, crash].filter(({ event }) => event !== "run_end") }), /crashed \(unexpected error, see run\.log\)/);
 });
 
-test("rules that couldn't be verified for the same reason share one line naming their functions", () => {
+test("a missing Python module is one group per module, named from the error, with the fix", () => {
+  const [first] = busyNight.props;
+  const failed = (target: string, index: number, state: string, note: string) => ({
+    ...first, id: `${first.id}-${index}`, target, state, examples_run: 0, history: [{ state, at: at(5), note }],
+  });
+  const prover = "the prover failed twice: ModuleNotFoundError: No module named 'matplotlib'";
+  const props = [
+    failed("p.py::plot_equity_curve", 1, "INCONCLUSIVE", prover),
+    failed("p.py::plot_equity_curve", 2, "INCONCLUSIVE", prover),
+    failed("p.py::plot_equity_curve", 3, "REJECTED", "vacuity_error: ModuleNotFoundError: No module named 'matplotlib.pyplot'"),
+    failed("p.py::plot_returns", 4, "INCONCLUSIVE", "the prover failed twice: ModuleNotFoundError: No module named 'scipy'"),
+    failed("p.py::other", 5, "INCONCLUSIVE", "timed out after 300s; no counterexample in 9 inputs"),
+  ];
+  const open = section(buildReport({ ...busyNight, ships: [], props }), "What we couldn't verify");
+  const groups = open.split("<details>")[0].split("\n").filter((line) => line.startsWith("- "));
+  assert.deepEqual(groups, [
+    "- **Missing module `matplotlib`** in the test environment (3 rules, all `plot_equity_curve`). Not a bug in the code or the rule. " +
+      "Fix: install it in the run's Python (`.np-work/venv`: pip install matplotlib), remove it from the target's stubs if it is stubbed, then rerun with --retry-vacuity.",
+    "- **Missing module `scipy`** in the test environment (1 rule, `plot_returns`). Not a bug in the code or the rule. " +
+      "Fix: install it in the run's Python (`.np-work/venv`: pip install scipy), remove it from the target's stubs if it is stubbed, then rerun with --retry-vacuity.",
+    "- The Prover ran out of time after 300 seconds (1 rule, `other`)",
+  ]);
+  const html = buildHtml({ ...busyNight, ships: [], props });
+  assert.ok(html.includes("<strong>Missing module <code>matplotlib</code></strong> in the test environment"));
+});
+
+test("rules that couldn't be verified for another shared reason share one line naming their functions", () => {
   const [first] = busyNight.props;
   const missing = (target: string, index: number) => ({
     ...first, id: `${first.id}-${index}`, target, state: "INCONCLUSIVE", examples_run: 0,
-    history: [{ state: "INCONCLUSIVE", at: at(5), note: "the prover failed twice: ModuleNotFoundError: No module named 'matplotlib'" }],
+    history: [{ state: "INCONCLUSIVE", at: at(5), note: "timed out after 300s; no counterexample in 9 inputs" }],
   });
   const props = [missing("p.py::plot_equity_curve", 1), missing("p.py::plot_equity_curve", 2), missing("p.py::plot_equity_curve", 3), missing("p.py::plot_returns", 4)];
   const open = section(buildReport({ ...busyNight, ships: [], props }), "What we couldn't verify");
-  assert.ok(open.includes("- The 'matplotlib' package isn't installed in the test environment (4 rules, `plot_equity_curve`, `plot_returns`)\n"));
+  assert.ok(open.includes("- The Prover ran out of time after 300 seconds (4 rules, `plot_equity_curve`, `plot_returns`)\n"));
   const one = section(buildReport({ ...busyNight, ships: [], props: props.slice(0, 3) }), "What we couldn't verify");
   assert.ok(one.includes("(3 rules, all `plot_equity_curve`)"));
 });
@@ -359,6 +394,23 @@ test("what goes wrong: 1 or 2 whole sentences up to 280 characters, never stoppi
   assert.equal(wrong(`It fails, ; : (${"word ".repeat(70)}end) and then more.`), "It fails..."); // trailing , ; : and spaces go
 });
 
+test("what goes wrong: the sentence that says what the function does, then one naming the input, then the first", () => {
+  const wrong = (explanation: string) => /\*\*What goes wrong:\*\* (.*)\n/.exec(discountCard({ explanation }))?.[1];
+  const promise = "The docstring promises a price of zero or more.";
+  for (const fault of ["It returns -0.01.", "It raises nothing.", "It subtracts instead of clamping.", "Yes, but the function subtracts.", "So 1 -> -0.01 here."]) {
+    assert.equal(wrong(`${promise} Prices matter. ${fault} Trailing words.`), `${fault} Trailing words.`, fault);
+  }
+  // price=1, percent=101: "101" names the input, "1010" does not.
+  assert.equal(wrong(`${promise} Prices matter here. A discount of 1010 is rare. A discount of 101% goes below zero.`), "A discount of 101% goes below zero.");
+  assert.equal(wrong(`${promise} Prices matter.`), `${promise} Prices matter.`);
+
+  // Never a fragment: not inside a quote, not after an abbreviation, not starting with a lowercase word or a quote mark.
+  assert.equal(wrong('The docs say "never. It returns a price" for all. Fine.'), 'The docs say "never. It returns a price" for all. Fine.');
+  assert.equal(wrong("Prices, e.g. this one, are fine. Zero is the floor."), "Prices, e.g. this one, are fine. Zero is the floor.");
+  assert.equal(wrong("apply_discount subtracts. percent is not checked. It returns -0.01."), "It returns -0.01.");
+  assert.equal(wrong('"Quoted" opening. Plain second.'), "Plain second.");
+});
+
 test("failing input: one line, or a code block when the line is over 120 characters", () => {
   assert.ok(discountCard({}).includes("- **Failing input:** `price=1, percent=101`\n"));
   const long = discountCard({ failing_input: { text: "y".repeat(120), width: 3 } });
@@ -421,6 +473,18 @@ test("HTML: one self-contained page with every section, and no links but GitHub 
   assert.ok(html.includes('<span class="pill wait">awaiting review</span>'));
   assert.ok(html.includes("<details><summary>All 6 rules, one per line</summary>"));
   assert.ok(html.includes(`<a href="${issueUrl(8)}">issue #8</a>`));
+  assert.ok(html.includes('</header>\n<p class="greeting">☀️ Good morning. While you slept: 21,173 inputs tried, 5 rules turned into tests, 1 bug confirmed (1 awaiting review).</p>\n<section class="summary">'));
+  assert.ok(html.includes("<footer><p>☕ While you slept: 21,173 inputs tried, 5 rules turned into tests, 2 bugs flagged. Have a good day.</p></footer>"));
+});
+
+test("HTML print CSS: page margins, details stay collapsed, cards do not break across pages", () => {
+  const print = /@media print\{(.*)\}\n/.exec(buildHtml(busyNight))?.[1] ?? "";
+  assert.ok(print, "no @media print block");
+  assert.match(print, /@page\{margin:\d+mm \d+mm\}/);
+  assert.match(print, /details>:not\(summary\)\{display:none!important\}/);
+  assert.match(print, /details::details-content\{display:none!important\}/);
+  assert.match(print, /\.card[^{]*\{break-inside:avoid/);
+  assert.ok(!print.includes("content-visibility:visible"));
 });
 
 test("headline priority: bug, then coverage hole, then unsure, then quiet", () => {
@@ -436,7 +500,8 @@ test("headline priority: bug, then coverage hole, then unsure, then quiet", () =
 test("no input at all: nothing is made up", () => {
   const md = buildReport({ target: TARGET, props: [], events: [], ships: [], verdicts: {} });
   assert.equal(headline(md), "No rules were checked tonight.");
-  assert.equal(lastLine(md), "☕ Good morning.");
+  assert.equal(lastLine(md), "☕ Have a good day.");
+  assert.ok(md.includes("☀️ Good morning. While you slept: 0 inputs tried, 0 rules turned into tests, 0 bugs confirmed (0 awaiting review)."));
   for (const label of ["Run", "Duration", "Status", "Hours unattended", "Crashes recovered", "Deeper rounds", "AI calls", "Estimated AI cost", "Plan-limit pauses"]) {
     assert.ok(md.includes(`**${label}:** not recorded`), label);
   }

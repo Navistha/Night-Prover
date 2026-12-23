@@ -46,12 +46,14 @@ summary{cursor:pointer;color:var(--accent);font-weight:600}
 ul{padding-left:1.3rem}
 li{margin:.2rem 0}
 footer{margin-top:2.5rem;color:var(--muted)}
-@media print{body{background:#fff;font-size:11pt}main{max-width:none;padding:0}.summary,.card,.pipeline li,tr{break-inside:avoid}details::details-content{content-visibility:visible;display:block}a{color:inherit}}
+.greeting{font-size:1.15rem;margin:1rem 0 0}
+@media print{@page{margin:18mm 16mm}body{background:#fff;font-size:11pt}main{max-width:none;padding:0}.summary,.card,.pipeline li,tr{break-inside:avoid;page-break-inside:avoid}details>:not(summary){display:none!important}details::details-content{display:none!important}summary{color:inherit}a{color:inherit}}
 </style>
 </head>
 <body>
 <main>
 <header><p class="kicker">Night Prover · Morning report</p><h1>2026-12-19</h1><p class="meta">Target <a href="https://github.com/example/demo-shop">github.com/example/demo-shop</a> · 2026-12-19 23:00 → 2026-12-20 01:05 (2h 5m) · stopped early (stopped by hand with Ctrl+C)</p></header>
+<p class="greeting">☀️ Good morning. While you slept: 4,000 inputs tried, 0 rules turned into tests, 0 bugs confirmed (0 awaiting review).</p>
 <section class="summary"><h2>In one minute</h2><p class="headline"><strong>Nothing broke, but the work is not finished: 6 of 6 rules still need checking.</strong></p><div class="figs"><div class="fig"><b>6</b><span>rules written</span></div><div class="fig"><b>0</b><span>tests merged (gate passed)</span></div><div class="fig"><b>—</b><span>planted bugs caught</span></div><div class="fig"><b>0</b><span>confirmed bugs (of 0 flagged)</span></div><div class="fig"><b>4,000</b><span>inputs tried</span></div><div class="fig"><b>43m</b><span>unattended</span></div></div></section>
 <section><h2>What each agent did</h2><ol class="pipeline"><li><b>Scout</b>3 functions picked (of 3 found), top: <code>total</code>, <code>vat</code>, <code>slugify</code></li><li><b>Spec Writer</b>6 rules for 3 functions</li><li><b>Prover</b>2 rounds (0 deeper), 4,000 inputs tried; 2 held · 0 broken · 0 inconclusive</li><li><b>Triage</b>no rule broke, so there was nothing to decide</li><li><b>Vacuity</b>—</li><li><b>Shipper</b>—</li><li><b>Reporter</b>this report</li></ol></section>
 <section><h2>Bugs found</h2>
@@ -73,7 +75,7 @@ footer{margin-top:2.5rem;color:var(--muted)}
 <section><h2>Night shift log</h2>
 <ul><li><strong>Hours unattended:</strong> 43m (time the pipeline was running, in 2 runs)</li><li><strong>Crashes recovered:</strong> 1<ul><li>crashed 2026-12-19 23:08; resumed 2026-12-20 00:30 after the SpecWriter step</li></ul></li><li><strong>Deeper rounds:</strong> 0</li><li><strong>AI calls:</strong> not recorded</li><li><strong>Estimated AI cost:</strong> not recorded</li><li><strong>Plan-limit pauses:</strong> 1<ul><li>hit 2026-12-19 23:08, back to work 2026-12-20 00:30 (1h 22m)</li></ul></li></ul>
 </section>
-<footer><p>☕ While you slept: 4,000 inputs tried. Good morning.</p></footer>
+<footer><p>☕ While you slept: 4,000 inputs tried. Have a good day.</p></footer>
 </main>
 </body>
 </html>
