@@ -65,7 +65,7 @@ footer{margin-top:2.5rem;color:var(--muted)}
 <section><h2>Rules we threw away</h2>
 <p>None.</p>
 </section>
-<section><h2>What we couldn't verify</h2>
+<section><h2>What we couldn't verify, and why</h2>
 <ul><li>Held, but the run stopped before checking that the rule can fail at all (2 rules, all <code>total</code>)</li><li>The run stopped in the middle of the Prover's round (1 rule, <code>vat</code>)</li><li>The run stopped before the Prover tried this rule (3 rules, <code>vat</code>, <code>slugify</code>)</li></ul>
 <details><summary>All 6 rules, one per line</summary><ul><li><code>total</code> (shop/cart.py), &quot;The cart total is never negative&quot;: held, but the run stopped before checking that the rule can fail at all</li><li><code>total</code> (shop/cart.py), &quot;The order of the items does not change the total&quot;: held, but the run stopped before checking that the rule can fail at all</li><li><code>vat</code> (shop/tax.py), &quot;VAT is never negative&quot;: the run stopped in the middle of the Prover's round</li><li><code>vat</code> (shop/tax.py), &quot;Twice the price gives twice the VAT&quot;: the run stopped before the Prover tried this rule</li><li><code>slugify</code> (shop/text.py), &quot;A slug only has letters, digits and dashes&quot;: the run stopped before the Prover tried this rule</li><li><code>slugify</code> (shop/text.py), &quot;Making a slug of a slug changes nothing&quot;: the run stopped before the Prover tried this rule</li></ul></details>
 </section>

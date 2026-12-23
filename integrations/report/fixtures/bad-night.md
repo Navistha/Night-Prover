@@ -42,7 +42,7 @@ Nothing yet.
 
 None.
 
-## What we couldn't verify
+## What we couldn't verify, and why
 
 - Held, but the run stopped before checking that the rule can fail at all (2 rules, all `total`)
 - The run stopped in the middle of the Prover's round (1 rule, `vat`)

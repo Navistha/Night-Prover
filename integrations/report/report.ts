@@ -905,8 +905,8 @@ const MODULE_KEY = "\u0000module:"; // a group key no reason in words can start 
 
 const missingModuleLine = (module: string, rules: Property[]) =>
   `**Missing module \`${module}\`** in the test environment (${count(rules.length, "rule")}, ${functionsOf(rules)}). ` +
-  `Not a bug in the code or the rule. Fix: install it in the run's Python (\`.np-work/venv\`: pip install ${module}), ` +
-  "remove it from the target's stubs if it is stubbed, then rerun with --retry-vacuity.";
+  `Not a bug in the code or the rule. Fix: install ${module} in the run's Python environment (.np-work/venv: pip install ${module}) ` +
+  "and remove it from the target's stubs if it's stubbed. These rules can then be checked for real.";
 
 /** One plain-English line per reason, then every rule in a closed details block. */
 function notVerified(c: Context): Block[] {
@@ -1083,7 +1083,7 @@ function sections(c: Context): Section[] {
     { title: "Bugs found", blocks: bugsFound(c) },
     { title: "What we can now vouch for", blocks: vouchedFor(c) },
     { title: "Rules we threw away", blocks: thrownAway(c) },
-    { title: "What we couldn't verify", blocks: notVerified(c) },
+    { title: "What we couldn't verify, and why", blocks: notVerified(c) },
     { title: "Coverage holes", blocks: coverageHoles(c) },
     { title: "Night shift log", blocks: shiftLog(c) },
   ];

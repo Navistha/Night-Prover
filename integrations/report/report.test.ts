@@ -18,7 +18,7 @@ import { buildHtml, buildReport, ghPath, latestEvents, readReviews, type ReportI
 process.env.TZ = "Asia/Kolkata"; // the same as in fixtures/render.ts
 
 const SECTIONS = [
-  "What each agent did", "Bugs found", "What we can now vouch for", "Rules we threw away", "What we couldn't verify", "Coverage holes", "Night shift log",
+  "What each agent did", "Bugs found", "What we can now vouch for", "Rules we threw away", "What we couldn't verify, and why", "Coverage holes", "Night shift log",
 ];
 const FIXTURES = { "bad-night": badNight, "busy-night": busyNight, "quiet-night": quietNight, "rerun-night": rerunNight };
 
@@ -63,7 +63,7 @@ function checkNight(input: ReportInput): string {
   const flagged = matches(bugs, /^### /gm) + matches(bugs, /^- `/gm);
   const vouched = matches(inDetails(section(md, "What we can now vouch for")), /^\| `/gm);
   const thrown = matches(section(md, "Rules we threw away"), /^- `/gm);
-  const open = matches(inDetails(section(md, "What we couldn't verify")), /^- `/gm);
+  const open = matches(inDetails(section(md, "What we couldn't verify, and why")), /^- `/gm);
   assert.equal(flagged + vouched + thrown + open, input.props.length);
   const flaggedLine = flagged === 0 ? "no bugs flagged" : `of ${flagged} flagged bug${flagged === 1 ? "" : "s"} confirmed`;
   assert.ok(minute(md).some((line) => line.endsWith(flaggedLine)), flaggedLine);
@@ -127,11 +127,11 @@ test("busy night: every outcome is counted once, agents, bug cards and the per-f
     "A rule that can't fail proves nothing, so it isn't shipped.", "",
   ].join("\n"));
 
-  const open = section(md, "What we couldn't verify");
+  const open = section(md, "What we couldn't verify, and why");
   assert.deepEqual(open.split("<details>")[0].split("\n").filter((line) => line.startsWith("- ")), [
     "- The Prover ran out of time after 300 seconds (1 rule, `vat`)",
     "- **Missing module `emoji`** in the test environment (1 rule, `truncate`). Not a bug in the code or the rule. " +
-      "Fix: install it in the run's Python (`.np-work/venv`: pip install emoji), remove it from the target's stubs if it is stubbed, then rerun with --retry-vacuity.",
+      "Fix: install emoji in the run's Python environment (.np-work/venv: pip install emoji) and remove it from the target's stubs if it's stubbed. These rules can then be checked for real.",
     "- Its test gave different results on reruns of unchanged code (1 rule, `truncate`)",
     "- Sonar's quality gate failed: test coverage on new code was 61% (Sonar needs 80%) (1 rule, `reserve`)",
     "- Triage couldn't tell whether the code or the rule is wrong (1 rule, `total`)",
@@ -173,7 +173,7 @@ test("quiet night: nothing broke, and empty sections say so", () => {
   assert.ok(section(md, "Rules we threw away").includes("None."));
   assert.ok(section(md, "Coverage holes").includes("None: every kind of input"));
   assert.ok(!md.includes("Tomorrow night"));
-  assert.ok(section(md, "What we couldn't verify").includes("Nothing: every rule we wrote got a clear answer."));
+  assert.ok(section(md, "What we couldn't verify, and why").includes("Nothing: every rule we wrote got a clear answer."));
   assert.ok(md.includes("**Crashes recovered:** 0"));
 });
 
@@ -229,7 +229,7 @@ test("raw errors are put in plain words, and unknown ones are not copied", () =>
   ];
   for (const [state, note, words] of cases) {
     const md = reportOn(state, note);
-    const where = note.startsWith("vacuous") ? "Rules we threw away" : "What we couldn't verify";
+    const where = note.startsWith("vacuous") ? "Rules we threw away" : "What we couldn't verify, and why";
     assert.ok(section(md, where).includes(words), note);
     assert.ok(!/RAW|Error:|fails if/.test(md), note);
   }
@@ -250,13 +250,13 @@ test("a missing Python module is one group per module, named from the error, wit
     failed("p.py::plot_returns", 4, "INCONCLUSIVE", "the prover failed twice: ModuleNotFoundError: No module named 'scipy'"),
     failed("p.py::other", 5, "INCONCLUSIVE", "timed out after 300s; no counterexample in 9 inputs"),
   ];
-  const open = section(buildReport({ ...busyNight, ships: [], props }), "What we couldn't verify");
+  const open = section(buildReport({ ...busyNight, ships: [], props }), "What we couldn't verify, and why");
   const groups = open.split("<details>")[0].split("\n").filter((line) => line.startsWith("- "));
   assert.deepEqual(groups, [
     "- **Missing module `matplotlib`** in the test environment (3 rules, all `plot_equity_curve`). Not a bug in the code or the rule. " +
-      "Fix: install it in the run's Python (`.np-work/venv`: pip install matplotlib), remove it from the target's stubs if it is stubbed, then rerun with --retry-vacuity.",
+      "Fix: install matplotlib in the run's Python environment (.np-work/venv: pip install matplotlib) and remove it from the target's stubs if it's stubbed. These rules can then be checked for real.",
     "- **Missing module `scipy`** in the test environment (1 rule, `plot_returns`). Not a bug in the code or the rule. " +
-      "Fix: install it in the run's Python (`.np-work/venv`: pip install scipy), remove it from the target's stubs if it is stubbed, then rerun with --retry-vacuity.",
+      "Fix: install scipy in the run's Python environment (.np-work/venv: pip install scipy) and remove it from the target's stubs if it's stubbed. These rules can then be checked for real.",
     "- The Prover ran out of time after 300 seconds (1 rule, `other`)",
   ]);
   const html = buildHtml({ ...busyNight, ships: [], props });
@@ -270,9 +270,9 @@ test("rules that couldn't be verified for another shared reason share one line n
     history: [{ state: "INCONCLUSIVE", at: at(5), note: "timed out after 300s; no counterexample in 9 inputs" }],
   });
   const props = [missing("p.py::plot_equity_curve", 1), missing("p.py::plot_equity_curve", 2), missing("p.py::plot_equity_curve", 3), missing("p.py::plot_returns", 4)];
-  const open = section(buildReport({ ...busyNight, ships: [], props }), "What we couldn't verify");
+  const open = section(buildReport({ ...busyNight, ships: [], props }), "What we couldn't verify, and why");
   assert.ok(open.includes("- The Prover ran out of time after 300 seconds (4 rules, `plot_equity_curve`, `plot_returns`)\n"));
-  const one = section(buildReport({ ...busyNight, ships: [], props: props.slice(0, 3) }), "What we couldn't verify");
+  const one = section(buildReport({ ...busyNight, ships: [], props: props.slice(0, 3) }), "What we couldn't verify, and why");
   assert.ok(one.includes("(3 rules, all `plot_equity_curve`)"));
 });
 
