@@ -4,7 +4,7 @@
 
 Night Prover is a team of AI agents that works the night shift on a Python repo. While you sleep, it writes rules your code must always obey, attacks them with millions of generated inputs, **checks that each rule can actually catch bugs**, ships the survivors as pytest PRs that merge only through the SonarCloud quality gate, files real bugs as GitHub issues, and leaves you a plain-English morning report.
 
-Built for the WeMakeDevs **Night Shift** hackathon (Dec 2026) by Zeeshan, Mridul, Ajmal and Navistha.
+Built for the WeMakeDevs **Night Shift** hackathon (Dec 2026) by Mohammad Zeeshan, Mridul Bajpai, Nehal Ajmal and Navistha Pandey.
 
 📺 **Demo video (3 min):** _add link_  ·  📄 **Morning reports:** [`reports/`](reports/)
 
@@ -155,7 +155,7 @@ reports/        morning reports
 
 | Role | |
 |---|---|
-| Orchestrator | Zeeshan ([@CoDx-ZeesH](https://github.com/CoDx-ZeesH)) |
-| Workers | Mridul ([@mridul-afk](https://github.com/mridul-afk)) |
-| Agents | Ajmal ([@NehalAjmal](https://github.com/NehalAjmal)) |
-| Integrations, targets, CI, report | Navistha ([@Navistha](https://github.com/Navistha)) |
+| Orchestrator | Mohammad Zeeshan ([@CoDx-ZeesH](https://github.com/CoDx-ZeesH)) |
+| Workers | Mridul Bajpai ([@mridul-afk](https://github.com/mridul-afk)) |
+| Agents | Nehal Ajmal ([@NehalAjmal](https://github.com/NehalAjmal)) |
+| Integrations, targets, CI, report | Navistha Pandey ([@Navistha](https://github.com/Navistha)) |
