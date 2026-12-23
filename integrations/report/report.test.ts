@@ -13,7 +13,7 @@ import { busyNight } from "./fixtures/busy-night.js";
 import { quietNight } from "./fixtures/quiet-night.js";
 import { rerunNight } from "./fixtures/rerun-night.js";
 import { writeNight } from "./fixtures/write-night.js";
-import { buildHtml, buildReport, ghPath, latestEvents, readReviews, type ReportInput, reviewFromIssue, writeReport } from "./report.js";
+import { buildHtml, buildReport, eventsSince, ghPath, latestEvents, readReviews, type ReportInput, reviewFromIssue, writeReport } from "./report.js";
 
 process.env.TZ = "Asia/Kolkata"; // the same as in fixtures/render.ts
 
@@ -149,7 +149,7 @@ test("busy night: every outcome is counted once, agents, bug cards and the per-f
 
   assert.match(section(md, "Coverage holes"), /`slugify` \(shop\/text\.py\): never tried "non latin letters"\n\nThe rules passed, but never on these kinds of input, so treat those cases as untested\.\n$/);
   assert.ok(!md.includes("Tomorrow night"));
-  assert.equal(lastLine(md), "☕ While you slept: 21,173 inputs tried, 5 rules turned into tests, 2 bugs flagged. Have a good day.");
+  assert.equal(lastLine(md), "☕ While you slept: 21,173 inputs tried, 5 rules turned into tests, 1 bug confirmed (1 awaiting review). Have a good day.");
 
   const log = section(md, "Night shift log");
   assert.ok(log.includes(`**Crashes recovered:** 1\n  - killed, last sign of life ${time(110)}; resumed ${time(112.1)} in the Prover step, at rule 10 of 15\n`));
@@ -394,6 +394,25 @@ test("what goes wrong: 1 or 2 whole sentences up to 280 characters, never stoppi
   assert.equal(wrong(`It fails, ; : (${"word ".repeat(70)}end) and then more.`), "It fails..."); // trailing , ; : and spaces go
 });
 
+test("what goes wrong: hangs, loops and lost data come before a docstring-style sentence", () => {
+  const wrong = (explanation: string) => /\*\*What goes wrong:\*\* (.*)\n/.exec(discountCard({ explanation }))?.[1];
+  const docs = "The docstring says apply_discount returns a price of zero or more.";
+  for (const fault of [
+    "It never returns.", "It loops forever.", "It hangs.", "The loop is infinite.", "It drops the cents.",
+    "The cents are dropped.", "The cents are lost.", "The stop-loss re-enters the next day.",
+  ]) {
+    assert.equal(wrong(`${docs} Prices matter. ${fault}`), fault, fault);
+  }
+  assert.equal(wrong(`${docs} Prices matter.`), `${docs} Prices matter.`); // nothing better: the docstring sentence still counts
+});
+
+test("closing line: the same bug wording as the greeting", () => {
+  const md = buildReport({ ...busyNight, reviews: {} });
+  assert.ok(md.includes("☀️ Good morning. While you slept: 21,173 inputs tried, 5 rules turned into tests, 0 bugs confirmed (2 awaiting review).\n"));
+  assert.equal(lastLine(md), "☕ While you slept: 21,173 inputs tried, 5 rules turned into tests, 0 bugs confirmed (2 awaiting review). Have a good day.");
+  assert.ok(!md.includes("flagged. Have"));
+});
+
 test("what goes wrong: the sentence that says what the function does, then one naming the input, then the first", () => {
   const wrong = (explanation: string) => /\*\*What goes wrong:\*\* (.*)\n/.exec(discountCard({ explanation }))?.[1];
   const promise = "The docstring promises a price of zero or more.";
@@ -474,7 +493,7 @@ test("HTML: one self-contained page with every section, and no links but GitHub 
   assert.ok(html.includes("<details><summary>All 6 rules, one per line</summary>"));
   assert.ok(html.includes(`<a href="${issueUrl(8)}">issue #8</a>`));
   assert.ok(html.includes('</header>\n<p class="greeting">☀️ Good morning. While you slept: 21,173 inputs tried, 5 rules turned into tests, 1 bug confirmed (1 awaiting review).</p>\n<section class="summary">'));
-  assert.ok(html.includes("<footer><p>☕ While you slept: 21,173 inputs tried, 5 rules turned into tests, 2 bugs flagged. Have a good day.</p></footer>"));
+  assert.ok(html.includes("<footer><p>☕ While you slept: 21,173 inputs tried, 5 rules turned into tests, 1 bug confirmed (1 awaiting review). Have a good day.</p></footer>"));
 });
 
 test("HTML print CSS: page margins, details stay collapsed, cards do not break across pages", () => {
@@ -634,6 +653,49 @@ test("writeReport: reads a run across midnight from the files, writes the HTML t
   rmSync(stateDir, { recursive: true });
   await assert.rejects(writeReport(`targets/${TARGET.name}.yaml`, root), /no saved state for demo-shop: .*state\.json does not exist/);
   assert.ok(!existsSync(stateDir));
+});
+
+test("since: every run that started on or after the date, summed, with the dates in the header", () => {
+  const deeper = (minute: number) => event(minute, "Prover", "state_change", "", { state: "ATTACKING", note: "deeper round 2: up to 4,000 inputs" });
+  const events = [
+    runStart(-2 * DAY, 0), runEnd(-2 * DAY + 60, 4), // 2026-12-17: before --since
+    runStart(-DAY, 4), deeper(-DAY + 10), event(-DAY + 20, "Pipeline", "crash", "", { error: "boom" }), // 2026-12-18
+    runStart(-DAY + 30, 4), event(-DAY + 30.1, "Pipeline", "resume", "", { step: "Prover", at_property: 2, total: 4 }),
+    deeper(-DAY + 40), runEnd(-DAY + 90, 4),
+    runStart(0, 4), runEnd(45, 4), // 2026-12-19
+  ];
+  assert.deepEqual(eventsSince(events, TARGET.name, "2026-12-18"), events.slice(2));
+  const md = buildReport({ ...quietNight, events, since: "2026-12-18" });
+  assert.ok(md.startsWith("# Night Prover · Morning report · 2026-12-18 → 2026-12-19\n"));
+  assert.ok(md.includes(`- **Runs:** 3 runs, 2026-12-18 → 2026-12-19\n- **Run:** ${time(-DAY)} → ${time(45)}\n`));
+  const log = section(md, "Night shift log");
+  assert.ok(log.includes("**Hours unattended:** 2h 5m (time the pipeline was running, in 3 runs)")); // 20m + 60m + 45m
+  assert.ok(log.includes(`**Crashes recovered:** 1\n  - crashed ${time(-DAY + 20)}; resumed ${time(-DAY + 30.1)} in the Prover step, at rule 2 of 4\n`));
+  assert.ok(log.includes("**Deeper rounds:** 2\n"));
+  assert.ok(md.includes("> - 2h 5m unattended"));
+  assert.ok(buildHtml({ ...quietNight, events, since: "2026-12-18" }).includes("<h1>2026-12-18 → 2026-12-19</h1>"));
+
+  // Without --since nothing changes: no Runs line, one date.
+  const night = buildReport(quietNight);
+  assert.ok(!night.includes("**Runs:**"));
+  assert.ok(night.startsWith(`# Night Prover · Morning report · ${time(0).slice(0, 10)}\n`));
+});
+
+test("since: writeReport names the file after the first and last date, and refuses a bad date", async (t) => {
+  const root = await busyRoot(t);
+  const yaml = `targets/${TARGET.name}.yaml`;
+  const path = await writeReport(yaml, root, busyGh, { since: "2026-12-19", html: true });
+  assert.equal(path, join(root, "reports", `2026-12-19-to-2026-12-20-${TARGET.name}.md`));
+  assert.equal(readFileSync(path, "utf8"), buildReport({ ...busyNight, since: "2026-12-19" }));
+  assert.equal(readFileSync(path.replace(/\.md$/, ".html"), "utf8"), buildHtml({ ...busyNight, since: "2026-12-19" }));
+  assert.ok(readFileSync(path, "utf8").includes("- **Runs:** 2 runs, 2026-12-19 → 2026-12-20\n"));
+
+  const later = await writeReport(yaml, root, busyGh, { since: "2026-12-20" });
+  assert.equal(later, join(root, "reports", `2026-12-20-to-2026-12-20-${TARGET.name}.md`));
+  assert.ok(readFileSync(later, "utf8").includes("- **Runs:** 1 run, 2026-12-20 → 2026-12-20\n"));
+
+  await assert.rejects(writeReport(yaml, root, busyGh, { since: "2026-12-21" }), /no run of demo-shop that started on or after 2026-12-21/);
+  await assert.rejects(writeReport(yaml, root, busyGh, { since: "2026-13-01" }), /--since needs a date written YYYY-MM-DD/);
 });
 
 test("the pipeline's Reporter stage writes the same report as the CLI", async (t) => {

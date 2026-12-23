@@ -125,4 +125,4 @@ The rules passed, but never on these kinds of input, so treat those cases as unt
 - **Estimated AI cost:** $1.35 for the Spec Writer, $0.60 for Triage, $1.90 for the Shipper, $3.85 in all (covered by the plan, billed $0); cost not recorded for 1 of 8 rules
 - **Plan-limit pauses:** 0
 
-☕ While you slept: 21,173 inputs tried, 5 rules turned into tests, 2 bugs flagged. Have a good day.
+☕ While you slept: 21,173 inputs tried, 5 rules turned into tests, 1 bug confirmed (1 awaiting review). Have a good day.
