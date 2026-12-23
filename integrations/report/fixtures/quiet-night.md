@@ -57,7 +57,7 @@ None.
 
 None.
 
-## What we couldn't verify
+## What we couldn't verify, and why
 
 Nothing: every rule we wrote got a clear answer.
 

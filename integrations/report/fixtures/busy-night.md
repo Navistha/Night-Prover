@@ -87,10 +87,10 @@ A known bug counts as found when a bug was flagged on its function and not dismi
 
 A rule that can't fail proves nothing, so it isn't shipped.
 
-## What we couldn't verify
+## What we couldn't verify, and why
 
 - The Prover ran out of time after 300 seconds (1 rule, `vat`)
-- **Missing module `emoji`** in the test environment (1 rule, `truncate`). Not a bug in the code or the rule. Fix: install it in the run's Python (`.np-work/venv`: pip install emoji), remove it from the target's stubs if it is stubbed, then rerun with --retry-vacuity.
+- **Missing module `emoji`** in the test environment (1 rule, `truncate`). Not a bug in the code or the rule. Fix: install emoji in the run's Python environment (.np-work/venv: pip install emoji) and remove it from the target's stubs if it's stubbed. These rules can then be checked for real.
 - Its test gave different results on reruns of unchanged code (1 rule, `truncate`)
 - Sonar's quality gate failed: test coverage on new code was 61% (Sonar needs 80%) (1 rule, `reserve`)
 - Triage couldn't tell whether the code or the rule is wrong (1 rule, `total`)
